@@ -1,0 +1,4 @@
+# satori and @shuding/opentype.js, which satori brings, both pin fflate to 0.7.3, and fflate
+# below 0.7.5 has a published advisory. Remove this when neither asks for a version below 0.7.5.
+overrides:
+  fflate: 0.7.5
