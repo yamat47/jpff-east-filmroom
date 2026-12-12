@@ -96,11 +96,6 @@ figure {
   font-size: var(--size-sm);
 }
 
-.site-nav a:hover {
-  color: var(--color-ink);
-  text-decoration: none;
-}
-
 .site-nav a[aria-current] {
   border-bottom-color: var(--color-ink);
   color: var(--color-ink);
@@ -920,10 +915,6 @@ main {
   color: inherit;
 }
 
-.matchup a:hover {
-  text-decoration: none;
-}
-
 /* The names read as the title they are: no blue and no line at rest. Under the pointer the
    name alone gets the line, not the mark beside it. */
 .matchup a:hover .team__name {
@@ -1068,4 +1059,17 @@ main {
   justify-content: space-between;
   gap: var(--space-4);
   min-height: var(--size-row);
+}
+
+/* What a block's links do under the pointer in place of the underline every link gets. These
+   stand after every `a` rule of a block: the linter (noDescendingSpecificity) takes `a:hover`
+   and `a` for one target, and reports an `a` rule that follows a more specific `a:hover`. */
+
+.site-nav a:hover {
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+.matchup a:hover {
+  text-decoration: none;
 }
