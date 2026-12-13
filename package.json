@@ -22,7 +22,7 @@
     "refresh-live": "node --env-file-if-exists=.env scripts/refresh-live.ts",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run validate && pnpm run build"
   },
-  "packageManager": "pnpm@11.8.0",
+  "packageManager": "pnpm@12.27.0",
   "dependencies": {
     "@astrojs/react": "^7.1.9",
     "@fontsource/noto-sans-jp": "^5.3.1",
