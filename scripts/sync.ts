@@ -7,7 +7,6 @@
 // workflow runs the import on the branch of the pull request it left open, and gives the data
 // of main: the draft then lists everything that pull request adds, not this run's part of it.
 import { randomInt } from "node:crypto";
-import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
@@ -21,7 +20,10 @@ import { createYoutubeClient, requireApiKey } from "./youtube.ts";
 const DATA_DIR = new URL("../data/", import.meta.url);
 
 const { values } = parseArgs({
-  options: { season: { type: "string", multiple: true }, base: { type: "string" } },
+  options: {
+    season: { type: "string", multiple: true },
+    base: { type: "string" },
+  },
 });
 // A mistyped season would otherwise match nothing and write nothing, without a word.
 const onlySeasons =
@@ -43,14 +45,9 @@ const videos = await youtube.getVideos(uploads.filter((videoId) => !known.has(vi
 const draft = draftGames(videos, data, randomInt);
 const written = draft.games.filter((game) => onlySeasons === null || onlySeasons.has(game.season));
 
-const files = seasonFilesOf(data, written);
-await writeSeasonFiles(DATA_DIR, files);
+await writeSeasonFiles(DATA_DIR, seasonFilesOf(data, written));
 
-const base =
-  values.base === undefined ? data : await loadData(pathToFileURL(`${resolve(values.base)}/`));
-const games = [
-  ...data.seasons.filter(({ season }) => !files.has(season)).flatMap((season) => season.games),
-  ...[...files.values()].flat(),
-];
+const base = values.base === undefined ? data : await loadData(pathToFileURL(`${values.base}/`));
+const games = (await loadData(DATA_DIR)).seasons.flatMap((season) => season.games);
 
 console.log(renderDraft({ games: gamesAheadOf(base, games), unread: draft.unread }, data.teams));

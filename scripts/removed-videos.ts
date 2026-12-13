@@ -13,7 +13,7 @@ export type Removal = {
   readonly removed: readonly RemovedFromGame[];
 };
 
-/** The videos the removal check asks YouTube for: every video of every game. */
+/** The ID of every video of every game. The removal check asks YouTube for them all. */
 export function gameVideoIds(data: SiteData): string[] {
   return data.seasons.flatMap((season) =>
     season.games.flatMap((game) => game.videos.map((video) => video.videoId)),

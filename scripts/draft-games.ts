@@ -4,6 +4,7 @@ import { type Game, Games, type SiteData, type Team, type Video } from "../src/l
 import { seasonOf } from "../src/lib/season.ts";
 import { cell, count, matchupNames } from "./markdown.ts";
 import { parseTitle } from "./parse-title.ts";
+import { gameVideoIds } from "./removed-videos.ts";
 import type { ChannelVideo } from "./youtube.ts";
 
 /** A video the rules could not place in a game, and why. A person places it by hand. */
@@ -195,11 +196,7 @@ export function seasonFilesOf(data: SiteData, drafted: readonly Game[]): Map<str
  * a person has corrected since.
  */
 export function gamesAheadOf(base: SiteData, games: readonly Game[]): Game[] {
-  const inBase = new Set(
-    base.seasons.flatMap((season) =>
-      season.games.flatMap((game) => game.videos.map((video) => video.videoId)),
-    ),
-  );
+  const inBase = new Set(gameVideoIds(base));
   return games
     .filter((game) => game.videos.some((video) => !inBase.has(video.videoId)))
     .sort(byDateAndTeams);
