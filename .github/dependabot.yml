@@ -43,6 +43,16 @@ updates:
         update-types:
           - version-update:semver-major
 
+  # The Claude Code CLI that the daily import's judge job runs (.github/workflows/sync/judge)
+  - package-ecosystem: npm
+    directory: /.github/workflows/sync/judge
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(deps)
+
   # Base of the development image (node:<major>-<debian>-slim)
   - package-ecosystem: docker
     directory: /docker

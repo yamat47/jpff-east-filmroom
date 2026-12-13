@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "allow": [
+      "Edit(data/**)",
+      "WebFetch(domain:jpffeast.jimdofree.com)",
+      "WebFetch(domain:tachikawafalcons.com)",
+      "WebFetch(domain:www.tachikawafalcons.com)",
+      "WebFetch(domain:brandings.jp)",
+      "WebFetch(domain:www.brandings.jp)",
+      "WebFetch(domain:wildgeese.info)",
+      "WebFetch(domain:www.wildgeese.info)",
+      "WebFetch(domain:tokaiseagulls.com)",
+      "WebFetch(domain:www.tokaiseagulls.com)",
+      "WebFetch(domain:ulowers.com)",
+      "WebFetch(domain:www.ulowers.com)",
+      "WebFetch(domain:kawasaki-grizzlies.wixsite.com)",
+      "WebFetch(domain:kamakuralazarus.com)",
+      "WebFetch(domain:www.kamakuralazarus.com)",
+      "WebFetch(domain:yokohamatitans1968.wixsite.com)",
+      "WebFetch(domain:tokyo-broncos.jp)",
+      "WebFetch(domain:www.tokyo-broncos.jp)",
+      "WebFetch(domain:gunmastallions.wixsite.com)",
+      "WebFetch(domain:madagascarshp.wixsite.com)"
+    ],
+    "blockWritesOutsideWorkingDirectories": true,
+    "blockReadsOutsideWorkingDirectories": true
+  }
+}

@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { draftGames, renderDraft, seasonFilesOf } from "../scripts/draft-games.ts";
+import {
+  draftGames,
+  gamesAheadOf,
+  renderDraft,
+  renderOtherAdditions,
+  seasonFilesOf,
+} from "../scripts/draft-games.ts";
 import type { ChannelVideo } from "../scripts/youtube.ts";
 import type { Game, SiteData, Team } from "../src/lib/schema.ts";
 
@@ -378,6 +384,47 @@ describe("seasonFilesOf", () => {
   });
 });
 
+describe("gamesAheadOf", () => {
+  const seasonOf2026 = (games: readonly Game[]): SiteData =>
+    data({ seasons: [{ season: "2026-2027", games: [...games] }] });
+
+  it("finds the games with a video the base has not, and leaves out the others", () => {
+    const merged = draftGames([upload("2026 10 4 鎌倉ラザロvs東海シーガルズ")], data(), inTurn());
+    const base = seasonOf2026(merged.games);
+    const drafted = draftGames([upload("2026 10 11 鎌倉ラザロvs東海シーガルズ")], base, inTurn());
+
+    const ahead = gamesAheadOf(base, [...merged.games, ...drafted.games]);
+
+    expect(ahead).toEqual(drafted.games);
+  });
+
+  it("gives a game of the base that gained a video whole, with the video it had", () => {
+    const first = upload("2026 10 4 鎌倉ラザロvs東海シーガルズ 前半");
+    const second = upload("2026 10 4 鎌倉ラザロvs東海シーガルズ 後半");
+    const base = seasonOf2026(draftGames([first], data(), inTurn()).games);
+
+    const ahead = gamesAheadOf(base, draftGames([second], base, inTurn()).games);
+
+    expect(ahead.map((game) => game.videos.map((video) => video.videoId))).toEqual([
+      [first.videoId, second.videoId],
+    ]);
+  });
+
+  it("finds what earlier runs drafted too, when the base is older than the last run", () => {
+    const base = data();
+    const firstRun = draftGames([upload("2026 10 11 鎌倉ラザロvs東海シーガルズ")], base, inTurn());
+    const secondRun = draftGames(
+      [upload("2026 10 4 鎌倉ラザロvs東海シーガルズ")],
+      seasonOf2026(firstRun.games),
+      inTurn(),
+    );
+
+    const ahead = gamesAheadOf(base, [...firstRun.games, ...secondRun.games]);
+
+    expect(ahead.map((game) => game.date)).toEqual(["2026-10-04", "2026-10-11"]);
+  });
+});
+
 describe("renderDraft", () => {
   it("lists each game with its videos, and each unread video with the reason", () => {
     const draft = draftGames(
@@ -416,6 +463,45 @@ describe("renderDraft", () => {
 
     expect(renderDraft(draft, TEAMS)).toContain(
       "| 1: 2026/12/20 鎌倉ラザロvs東海シーガルズ (live stream, upcoming, 2026-12-20T04:00:00Z) |",
+    );
+  });
+});
+
+describe("renderOtherAdditions", () => {
+  it("lists a new team, a new alias and a new entry of the exclusion list", () => {
+    const titans: Team = {
+      id: "kofu-atsugi-titans",
+      name: "甲府厚木タイタンズ",
+      colors: ["#15155e", "#5aa9dc"],
+      aliases: ["タイタンズ"],
+    };
+    const [lazaro, seagulls] = TEAMS as [Team, Team];
+    const ahead = data({
+      teams: [{ ...lazaro, aliases: ["鎌倉", "ラザロ"] }, seagulls, titans],
+      excluded: [{ videoId: "ccccccccccc", title: "2026/10/4 開会式 ", reason: "a ceremony" }],
+    });
+
+    expect(renderOtherAdditions(data(), ahead)).toBe(
+      [
+        "Beside the games:",
+        "",
+        "- New alias of 鎌倉ラザロ (`kamakura-lazaro`): 「ラザロ」",
+        "- New team `kofu-atsugi-titans`: 甲府厚木タイタンズ, #15155e and #5aa9dc, also spelled 「タイタンズ」",
+        "- On the exclusion list: `ccccccccccc` 2026/10/4 開会式 (a ceremony)",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("says nothing when the data has only games ahead", () => {
+    const { games } = draftGames(
+      [upload("2026 10 4 鎌倉ラザロvs東海シーガルズ")],
+      data(),
+      inTurn(),
+    );
+
+    expect(renderOtherAdditions(data(), data({ seasons: [{ season: "2026-2027", games }] }))).toBe(
+      "",
     );
   });
 });

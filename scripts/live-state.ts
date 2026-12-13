@@ -47,9 +47,9 @@ export function followedVideoIds(data: SiteData): string[] {
 
 /**
  * The data with the state, the scheduled start and the length of its streams as YouTube
- * reports them now. These are the only values that reach the site without a person's check
- * (requirements, section 6), so nothing else of a game or a video is touched: not its date,
- * not its title.
+ * reports them now. These values hold no judgement (requirements, section 6), and the pull
+ * request that carries them is merged at a glance, so nothing else of a game or a video is
+ * touched: not its date, not its title.
  *
  * A stream YouTube does not return is left as it is: the removal check drafts its removal.
  */
@@ -96,7 +96,7 @@ function sameValues(a: StreamValues, b: StreamValues): boolean {
   );
 }
 
-/** What a refresh did and found, as lines of text for the log and for a commit message. */
+/** What a refresh did and found, as the Markdown a pull request body carries. */
 export function renderLiveRefresh(
   { changes, offDay }: Pick<LiveRefresh, "changes" | "offDay">,
   teams: readonly Team[],

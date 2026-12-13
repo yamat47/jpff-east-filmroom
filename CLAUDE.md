@@ -34,15 +34,13 @@ scope changes that file in the same pull request.
 | `scripts/sync.ts` | The import: fetches, drafts, writes the season files, prints the draft. `make sync` |
 | `scripts/removed-videos.ts`, `scripts/check-removed.ts` | The removal check: takes the videos YouTube no longer returns out of their games, and renders the removal for a pull request body. `make check-removed` |
 | `scripts/live-state.ts`, `scripts/refresh-live.ts` | The refresh of the live streams: their state, scheduled start and length as YouTube reports them now. `make refresh-live` |
-| `scripts/season-files.ts` | Writes the season files, for the three scripts above |
+| `scripts/season-files.ts` | Writes the season files, for every script that changes one |
+| `scripts/additions.ts`, `scripts/accept.ts`, `scripts/accept-draft.ts` | The check of what Claude wrote into the import's draft, which the daily workflow runs before it opens the pull request: the draft may only add to the data it started from, and only what the run brought (`additions.ts`, on the parsed data), and its files are checked and put into the form the other scripts write (`accept.ts`) |
 | `scripts/new-game-id.ts` | Prints an unused game ID, for a game a person places by hand. `make game-id` |
 | `tests/` | Vitest tests of the functions under `src/lib/` and `scripts/` |
 | `tests/fixtures/titles.txt` | Real titles from the channel, one per line, each followed by the date, the two team IDs and the part the rules must read from it (tab-separated, `-` for what they leave unread). Add a title as written when a new way of writing one turns up, and replace a `-` when its team is registered |
 | `docker/`, `Makefile` | Development image and compose, and the entry point for development commands |
-| `.github/workflows/` | `ci.yml` (the checks of a pull request), `deploy.yml` (a merge into `main` builds the site and publishes it on GitHub Pages), `update-skills.yml` (the agent skills, once a month) |
-
-`docs/requirements.md` lists the files that are still to come (the Claude API judgement, and
-the workflows that run the import, the removal check and the refresh once a day).
+| `.github/workflows/` | `ci.yml` (the checks of a pull request), `deploy.yml` (a merge into `main` builds the site and publishes it on GitHub Pages), `sync.yml` (once a day the import, the removal check and the refresh of the live streams, each as a pull request; the steps that are scripts are in `sync/`, and what Claude Code completes the import's draft with is in `sync/judge/`), `update-skills.yml` (the agent skills, once a month) |
 
 ## Always run commands through make
 
@@ -71,12 +69,14 @@ the `Makefile` invokes it with `docker compose -f docker/compose.yaml run`.
   or the built site. Thumbnails are YouTube's URLs.
 - **Nothing reaches the site without a person's check.** A new game, a new team, an alias and a
   removal arrive as a pull request that a person merges. An automatic judgement, by rule or by
-  the Claude API, is a draft: when it is unsure it sets `needsReview` and never decides alone.
+  Claude, is a draft: when it is unsure it sets `needsReview` and never decides alone.
+  `make validate` refuses a game that still has the flag, so a draft is not merged before a
+  person has checked it and set the flag to `false`.
   One default is not marked: a game whose title names no occasion is drafted as `league`
-  without the flag, until the Claude API judgement exists (requirements, section 7).
-  The only exception is what YouTube itself reports about a game that is already merged: the
-  state of a live stream, its scheduled start and the length of the video (requirements,
-  section 6).
+  without the flag (requirements, section 7).
+  What YouTube reports about a live stream (its state, its scheduled start, the length of the
+  video) is a pull request too. The automation opens pull requests and never merges one, nor
+  turns on auto-merge.
 - **A game ID never changes.** It is the URL of the game's page (`/games/{gameId}/`): eight
   letters and digits drawn by chance, which say nothing of the game, so that a correction of
   its date or its teams leaves the URL as it is. Do not rewrite the ID of a merged game, and
@@ -90,12 +90,15 @@ the `Makefile` invokes it with `docker compose -f docker/compose.yaml run`.
   notice and the link to the official channel. The name of the site does not say it, so the
   footer is the only place a page other than the about page does.
 - **No secret in code, data or logs.** The repository is public. `YOUTUBE_API_KEY` and
-  `ANTHROPIC_API_KEY` come from the environment (`.env` locally, which git ignores; Actions
-  secrets in CI). The Claude API model is named by an environment variable as well.
+  `CLAUDE_CODE_OAUTH_TOKEN` come from the environment: the first from `.env` locally, which git
+  ignores, and both from Actions secrets in CI. No local command reads the second. The model
+  Claude Code runs with is named by an environment variable of the workflow.
 - Scores, venues, standings, view counts and video descriptions are not stored.
 - **The schema is written once.** `src/lib/schema.ts` is the only description of the data
   files; the site, the scripts and the tests derive their types from it. A rule about one file
   goes into the schema, a rule that spans files or entries into `src/lib/data-problems.ts`.
+  The refusal of `needsReview` is there too, though it concerns one entry: the schema has to
+  let the import read its own draft back.
 - **Design values live in `src/styles/tokens.css` only.** Colours, sizes, weights and fonts are
   read through its variables everywhere else. The two colours of a team are data, not design
   values: they are in `data/teams.yaml` and reach the stylesheet as properties of the mark.
@@ -135,6 +138,23 @@ the `Makefile` invokes it with `docker compose -f docker/compose.yaml run`.
   exclusion list, and never rewrites a video the data already has. So a game corrected by hand
   stays corrected, and a video the rules cannot read is placed by hand: into a game, or onto the
   exclusion list with the reason.
+- **The pull requests of the removal check and of the live streams are not corrected.** The
+  daily run writes `import/removed-videos` and `import/live-streams` anew from `main` every
+  time and closes them when `main` needs no change, so a push to either is lost. One that a
+  person closes is opened again by the next run that still has the change to propose.
+- **Claude completes the import's draft, and holds nothing it could misuse.** Its job in
+  `sync.yml` has no shell, no token that writes to GitHub and no YouTube key, and what it wrote
+  under `data/` is taken only after `scripts/accept.ts` has found that it only adds. Do
+  not give that job another secret or another tool, and do not let the job that opens the pull
+  request read anything of Claude's but `data/` and the report. A site Claude may read is
+  added to `sync/judge/settings.json`.
+- **The import's pull request is corrected on its own branch, in the data alone.** While it is
+  open, the daily run (`sync.yml`) adds to `import/new-videos` and keeps what a person pushed
+  there. That run executes the branch with the keys of the import, so it refuses a branch that
+  differs from `main` outside `data/`: an alias goes into `data/teams.yaml` on the branch, and
+  a title rule or its fixture goes to `main` in a pull request of its own, from where the next
+  run merges it into the branch. The run writes the body of the pull request again every time,
+  so a note for later goes into a comment.
 - **The refresh touches three values.** `make refresh-live` writes the state, the scheduled
   start and the length of a live stream, and nothing else of a game or a video: not the date,
   not the title. `make check-removed` only takes videos out.
