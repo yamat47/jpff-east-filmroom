@@ -4,6 +4,7 @@ import { type Game, Games, type SiteData, type Team, type Video } from "../src/l
 import { seasonOf } from "../src/lib/season.ts";
 import { cell, count, matchupNames } from "./markdown.ts";
 import { parseTitle } from "./parse-title.ts";
+import { gameVideoIds } from "./removed-videos.ts";
 import type { ChannelVideo } from "./youtube.ts";
 
 /** A video the rules could not place in a game, and why. A person places it by hand. */
@@ -186,6 +187,51 @@ export function seasonFilesOf(data: SiteData, drafted: readonly Game[]): Map<str
     files.set(season, Games.parse([...games.values()].sort(byDateAndTeams)));
   }
   return files;
+}
+
+/**
+ * The games that hold a video `base` has in no game, whole and in the order of a season file.
+ * Against the data a run began with, they are the games that run drafted. Against the data of
+ * `main`, they are everything an open pull request adds, whichever run drafted it and whatever
+ * a person has corrected since.
+ */
+export function gamesAheadOf(base: SiteData, games: readonly Game[]): Game[] {
+  const inBase = new Set(gameVideoIds(base));
+  return games
+    .filter((game) => game.videos.some((video) => !inBase.has(video.videoId)))
+    .sort(byDateAndTeams);
+}
+
+/**
+ * What the data has ahead of `base` beside its games, as Markdown for a pull request body: new
+ * teams, new aliases and new entries of the exclusion list. None of them carries a mark like
+ * `needsReview`, and an exclusion is the quiet one: the video is never shown and never offered
+ * again. Empty when there is nothing.
+ */
+export function renderOtherAdditions(base: SiteData, data: SiteData): string {
+  const knownTeams = new Map(base.teams.map((team) => [team.id, team]));
+  const knownExclusions = new Set(base.excluded.map((video) => video.videoId));
+
+  const lines: string[] = [];
+  for (const team of data.teams) {
+    const known = knownTeams.get(team.id);
+    if (known === undefined) {
+      const spellings = team.aliases.map((alias) => `「${alias}」`).join(", ");
+      lines.push(
+        `- New team \`${team.id}\`: ${team.name}, ${team.colors.join(" and ")}${spellings === "" ? "" : `, also spelled ${spellings}`}`,
+      );
+      continue;
+    }
+    for (const alias of team.aliases.filter((alias) => !known.aliases.includes(alias))) {
+      lines.push(`- New alias of ${team.name} (\`${team.id}\`): 「${alias}」`);
+    }
+  }
+  for (const video of data.excluded.filter((video) => !knownExclusions.has(video.videoId))) {
+    lines.push(
+      `- On the exclusion list: \`${video.videoId}\` ${video.title.trim()} (${video.reason})`,
+    );
+  }
+  return lines.length === 0 ? "" : ["Beside the games:", "", ...lines, ""].join("\n");
 }
 
 // What the person who checks a draft cannot read from the title: that the video is a stream,

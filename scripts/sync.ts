@@ -2,19 +2,35 @@
 // writes the season files, and prints the draft for the pull request body. Every run looks at
 // every upload; `make sync ARGS="--season=2021-2022"` writes that season's file only, which is
 // how the first import was cut into one pull request per season.
+//
+// `--base=<directory>` names another copy of data/ for the draft to be told against. The daily
+// workflow runs the import on the branch of the pull request it left open, and gives the data
+// of main: the draft then lists everything that pull request adds, not this run's part of it.
 import { randomInt } from "node:crypto";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { loadData } from "../src/lib/load-data.ts";
 import { SeasonId } from "../src/lib/schema.ts";
 import { SITE } from "../src/site.ts";
-import { draftGames, renderDraft, seasonFilesOf } from "./draft-games.ts";
+import {
+  draftGames,
+  gamesAheadOf,
+  renderDraft,
+  renderOtherAdditions,
+  seasonFilesOf,
+} from "./draft-games.ts";
 import { writeSeasonFiles } from "./season-files.ts";
 import { createYoutubeClient, requireApiKey } from "./youtube.ts";
 
 const DATA_DIR = new URL("../data/", import.meta.url);
 
-const { values } = parseArgs({ options: { season: { type: "string", multiple: true } } });
+const { values } = parseArgs({
+  options: {
+    season: { type: "string", multiple: true },
+    base: { type: "string" },
+  },
+});
 // A mistyped season would otherwise match nothing and write nothing, without a word.
 const onlySeasons =
   values.season === undefined ? null : new Set(z.array(SeasonId).parse(values.season));
@@ -37,4 +53,11 @@ const written = draft.games.filter((game) => onlySeasons === null || onlySeasons
 
 await writeSeasonFiles(DATA_DIR, seasonFilesOf(data, written));
 
-console.log(renderDraft({ games: written, unread: draft.unread }, data.teams));
+const base = values.base === undefined ? data : await loadData(pathToFileURL(`${values.base}/`));
+// Read back, because the data may hold more than this script wrote: what a person, or Claude
+// in the daily workflow, put into the draft between two runs.
+const after = await loadData(DATA_DIR);
+const games = after.seasons.flatMap((season) => season.games);
+
+console.log(renderDraft({ games: gamesAheadOf(base, games), unread: draft.unread }, after.teams));
+console.log(renderOtherAdditions(base, after));
