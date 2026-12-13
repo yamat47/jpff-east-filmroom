@@ -271,5 +271,47 @@
         "live": null
       }
     ]
+  },
+  {
+    "id": "tzq76bje",
+    "date": "2026-11-22",
+    "season": "2026-2027",
+    "type": "league",
+    "teams": [
+      "kamakura-lazaro",
+      "kawasaki-grizzlies"
+    ],
+    "needsReview": false,
+    "videos": [
+      {
+        "videoId": "IVJqGpgWDQc",
+        "part": 1,
+        "title": "20261122 鎌倉ラザロvs川崎グリズリーズ",
+        "publishedAt": "2026-11-24T03:35:32Z",
+        "durationSec": 2430,
+        "live": null
+      }
+    ]
+  },
+  {
+    "id": "8vvz9uz7",
+    "date": "2026-11-22",
+    "season": "2026-2027",
+    "type": "league",
+    "teams": [
+      "tachikawa-falcons",
+      "urawa-ulowers"
+    ],
+    "needsReview": false,
+    "videos": [
+      {
+        "videoId": "l0ZB0-iBvgs",
+        "part": 1,
+        "title": "20261122 立川ファルコンズvs浦和ウラワーズ",
+        "publishedAt": "2026-11-24T04:05:55Z",
+        "durationSec": 1974,
+        "live": null
+      }
+    ]
   }
 ]
