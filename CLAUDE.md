@@ -39,10 +39,9 @@ scope changes that file in the same pull request.
 | `tests/` | Vitest tests of the functions under `src/lib/` and `scripts/` |
 | `tests/fixtures/titles.txt` | Real titles from the channel, one per line, each followed by the date, the two team IDs and the part the rules must read from it (tab-separated, `-` for what they leave unread). Add a title as written when a new way of writing one turns up, and replace a `-` when its team is registered |
 | `docker/`, `Makefile` | Development image and compose, and the entry point for development commands |
-| `.github/workflows/` | `ci.yml` (the checks of a pull request), `deploy.yml` (a merge into `main` builds the site and publishes it on GitHub Pages), `sync.yml` (the import once a day, as a pull request; the steps that are scripts are in `sync/`), `update-skills.yml` (the agent skills, once a month) |
+| `.github/workflows/` | `ci.yml` (the checks of a pull request), `deploy.yml` (a merge into `main` builds the site and publishes it on GitHub Pages), `sync.yml` (once a day the import, the removal check and the refresh of the live streams, each as a pull request; the steps that are scripts are in `sync/`), `update-skills.yml` (the agent skills, once a month) |
 
-`docs/requirements.md` lists the files that are still to come (the Claude API judgement, and
-the workflows that run the removal check and the refresh once a day).
+`docs/requirements.md` lists the files that are still to come (the Claude API judgement).
 
 ## Always run commands through make
 
@@ -74,9 +73,9 @@ the `Makefile` invokes it with `docker compose -f docker/compose.yaml run`.
   the Claude API, is a draft: when it is unsure it sets `needsReview` and never decides alone.
   One default is not marked: a game whose title names no occasion is drafted as `league`
   without the flag, until the Claude API judgement exists (requirements, section 7).
-  The only exception is what YouTube itself reports about a game that is already merged: the
-  state of a live stream, its scheduled start and the length of the video (requirements,
-  section 6).
+  What YouTube reports about a live stream (its state, its scheduled start, the length of the
+  video) is a pull request too. The automation opens pull requests and never merges one, nor
+  turns on auto-merge.
 - **A game ID never changes.** It is the URL of the game's page (`/games/{gameId}/`): eight
   letters and digits drawn by chance, which say nothing of the game, so that a correction of
   its date or its teams leaves the URL as it is. Do not rewrite the ID of a merged game, and
@@ -135,6 +134,10 @@ the `Makefile` invokes it with `docker compose -f docker/compose.yaml run`.
   exclusion list, and never rewrites a video the data already has. So a game corrected by hand
   stays corrected, and a video the rules cannot read is placed by hand: into a game, or onto the
   exclusion list with the reason.
+- **The pull requests of the removal check and of the live streams are not corrected.** The
+  daily run writes `import/removed-videos` and `import/live-streams` anew from `main` every
+  time and closes them when `main` needs no change, so a push to either is lost. One that a
+  person closes is opened again by the next run that still has the change to propose.
 - **The import's pull request is corrected on its own branch, in the data alone.** While it is
   open, the daily run (`sync.yml`) adds to `import/new-videos` and keeps what a person pushed
   there. That run executes the branch with the keys of the import, so it refuses a branch that

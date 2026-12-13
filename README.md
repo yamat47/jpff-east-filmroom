@@ -44,6 +44,7 @@ Two more commands ask YouTube about the videos the data already has, with the sa
 `make check-removed` takes the videos that were deleted or made private out of the season files
 and prints the removal for a pull request body. `make refresh-live` brings the live streams up
 to date: scheduled, on air or ended, and the length once a stream is over.
+The daily workflow runs both as well, and leaves a pull request for each when something changed.
 
 ## Development
 

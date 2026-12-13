@@ -1,5 +1,8 @@
-# Runs the import (`make sync`) once a day and leaves what it drafts as a pull request, which a
-# person checks, corrects and merges. docs/requirements.md, section 6.
+# Brings the data in line with the channel once a day, in three jobs that each leave what they
+# found as a pull request of their own: the games of new videos (`make sync`), the removal of
+# videos that are gone (`make check-removed`), and the state of the live streams
+# (`make refresh-live`). A person checks and merges each one. No job merges a pull request or
+# turns on auto-merge. docs/requirements.md, section 6.
 name: Sync
 
 on:
@@ -17,15 +20,14 @@ concurrency:
 
 permissions: {}
 
-env:
-  # The branch of the pull request. While that is open the import adds to it.
-  BRANCH: import/new-videos
-
 jobs:
-  sync:
+  new-videos:
     name: draft the games of new videos
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      # The branch of the pull request. While that is open the import adds to it.
+      BRANCH: import/new-videos
     # Holds the YouTube key and the key of the GitHub App. Only main may use it (declared in
     # yamat47/infra-github), so a branch that edits this workflow reaches neither. The branch
     # of the pull request is checked out below only while it differs from main in data/ alone.
@@ -88,10 +90,90 @@ jobs:
         run: .github/workflows/sync/open-pull-request.sh "$RUNNER_TEMP/draft.md"
 
       # A video the rules cannot read changes no file, so on its own it opens no pull request,
-      # and the text of an open one is rewritten without a notice. The failed run is the notice,
+      # and the text of an open one is rewritten without a notice. The failed job is the notice,
       # every day until a person has placed the video in a game or on the exclusion list.
       - name: Fail while a video is left unread
         if: steps.import.outputs.waits == 'true'
         run: |
-          echo "::error::The import left a video unread. Place it by hand: the run's summary lists it."
+          echo "::error::The import left a video unread. Place it by hand: the job's summary lists it."
+          exit 1
+
+  # The two checks of the videos the data already has. Unlike the import they start from main
+  # on every run and their pull request holds nothing a person corrects, so the branch is
+  # written anew each time (sync/replace-pull-request.sh).
+  known-videos:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The same keys as the job above, from the same environment.
+    environment: run
+    permissions:
+      contents: read # checkout
+    strategy:
+      # One check says nothing of the other.
+      fail-fast: false
+      matrix:
+        include:
+          - name: draft the removal of videos that are gone
+            command: check-removed
+            branch: import/removed-videos
+            title: "fix(data): remove the videos YouTube no longer returns"
+            intro: >-
+              Drafted by the daily removal check. Merge to take the videos below off the
+              site, or leave this open while one of them may come back.
+          - name: draft the state of the live streams
+            command: refresh-live
+            branch: import/live-streams
+            title: "chore(data): bring the live streams up to date"
+            intro: >-
+              The state, the scheduled start and the length of the live streams as YouTube
+              reports them. Nothing here is a judgement: merge to bring the site up to date.
+    steps:
+      - name: Create the token of the GitHub App
+        id: app-token
+        uses: yamat47/github-toolkit/actions/create-github-app-token@main
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write # the commit and the branch
+          permission-pull-requests: write # the pull request and its text
+
+      - name: Checkout
+        uses: yamat47/github-toolkit/actions/checkout@main
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: yamat47/github-toolkit/actions/setup-pnpm@main
+
+      - name: Setup Node.js
+        uses: yamat47/github-toolkit/actions/setup-node@main
+        with:
+          node-version-file: .node-version
+          package-manager-cache: "false"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Ask YouTube about the known videos
+        id: check
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          COMMAND: ${{ matrix.command }}
+        run: .github/workflows/sync/report.sh "$RUNNER_TEMP/report.md" "$COMMAND"
+
+      - name: Open, rewrite or close the pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ matrix.branch }}
+          TITLE: ${{ matrix.title }}
+          INTRO: ${{ matrix.intro }}
+        run: .github/workflows/sync/replace-pull-request.sh "$RUNNER_TEMP/report.md"
+
+      # A stream that was put off keeps the date of its game, which is not YouTube's to decide,
+      # and changes no file. The failed job is the notice, until a person has corrected the game.
+      - name: Fail while something waits for a person
+        if: steps.check.outputs.waits == 'true'
+        run: |
+          echo "::error::The check found something only a person can settle: the job's summary names it."
           exit 1

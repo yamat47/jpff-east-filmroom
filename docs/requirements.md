@@ -299,8 +299,13 @@ View counts, descriptions, scores and venues are not stored.
 ## 6. Update flow
 
 New videos are picked up automatically, and a person reviews and merges the pull request that
-carries their draft tags. Nothing reaches the site without a person's check, except the few
-values named under "Changes that do not go through a pull request".
+carries their draft tags. Nothing reaches the site without a person's check: every change the
+automation makes is a pull request, and the automation never merges one, nor turns on
+auto-merge for one.
+
+One workflow, `sync.yml`, runs once a day and has a job for each of the three things below.
+Each job leaves its own pull request, so that a removal or the state of a stream does not wait
+for the check of a draft.
 
 ### Fetching new videos (GitHub Actions, once a day)
 
@@ -359,19 +364,32 @@ asks of every commit.
 An answer without a single video fails the check: that is a fault of the key or of the API, and
 a draft that removes every game helps nobody.
 
-### Changes that do not go through a pull request
+The pull request (`import/removed-videos`) is not corrected by hand. Every run starts from
+`main` and asks again, writes the branch anew, and closes the pull request once nothing is to
+be removed: a video that is public again stays. A pull request a person closed comes back with
+the next run, as long as YouTube still does not return the video.
 
-For games already merged, only these mechanically determined values are committed to `main`
-directly:
+### Refreshing the live streams (GitHub Actions, once a day)
+
+For games already merged, these mechanically determined values are brought up to date:
 
 - The state of a live stream (scheduled, live, archived) and a change of its scheduled start.
 - The length of the video, known once the stream has ended.
 
 The refresh asks YouTube only for the streams the data does not have both the end and the
-length of, and writes these values and nothing else. A stream that is put off to another day
-keeps its game date, which is not YouTube's to decide: every run of the refresh names the
-stream and its day until a person has corrected the game. A stream YouTube no longer returns is
+length of, and writes these values and nothing else. A stream YouTube no longer returns is
 left to the removal check.
+
+The values reach `main` through a pull request (`import/live-streams`) like every other change.
+It holds no judgement and is written anew from `main` on every run, as the removal is. Once a
+day is enough: the browser tells the state of a stream by the clock in the meantime
+(section 8). Until 2026-12-13 the plan was to commit these values to `main` without a pull
+request; that needed an identity the ruleset of `main` lets past, and a stream is not followed
+closely enough to be worth one.
+
+A stream that is put off to another day keeps its game date, which is not YouTube's to decide,
+and changes no file. The job fails while there is one, which is the notice, until a person
+has corrected the game.
 
 ### The first full import
 
@@ -384,10 +402,10 @@ left to the removal check.
 ### By hand
 
 - A data file can be edited and committed at any time.
-- Both the import and the removal check can also be started from the Actions page.
+- The daily workflow can also be started from the Actions page.
 - `make sync`, `make check-removed` and `make refresh-live` run the import, the removal check
   and the refresh of the live streams from a local machine. Each writes the season files and
-  prints what it did; the first two print it as the body of a pull request.
+  prints what it did, as the body of a pull request.
 
 ## 7. Title parsing and LLM judgement
 
@@ -483,7 +501,7 @@ to live and archived. Bowl games and a few others are expected.
   A game dated by its stream is drafted with `needsReview`: YouTube reports a video released
   as a premiere like a stream, and the day of a release is not the day of a game.
 - A new stream goes through a pull request like any other video. After the merge its state
-  changes are applied automatically (section 6).
+  changes arrive once a day as a pull request of their own (section 6).
 - A deleted stream is caught by the removal check.
 - YouTube gives the length of a stream some time after its end. Until then the length is
   unknown, and the stream is still asked for.
@@ -561,11 +579,10 @@ and no database.
 └── .github/workflows/
     ├── ci.yml            per pull request: validation, tests, build
     ├── deploy.yml        on push to main: build and publish
-    ├── sync.yml          once a day, and by hand
-    ├── sync/             the steps of sync.yml that are scripts: the branch a run works on,
-    │                     and the commit and the pull request
-    ├── check-removed.yml once a day, and by hand
-    ├── refresh-live.yml  the live streams; how often is decided with the workflow
+    ├── sync.yml          once a day, and by hand: the import, the removal check and the
+    │                     refresh of the live streams, each as a pull request
+    ├── sync/             the steps of sync.yml that are scripts: the branch the import works
+    │                     on, the commit, and the pull requests
     └── update-skills.yml once a month: the agent skills under .claude/skills/
 ```
 
@@ -597,14 +614,14 @@ and no database.
 
 ## 10. Operations
 
-Day to day there is one task: check the pull request that was opened and merge it. The running
-cost is the domain and a small Claude API bill.
+Day to day there is one task: check the pull requests that were opened and merge them. The
+running cost is the domain and a small Claude API bill.
 
 | Secret | Used for | Kept in |
 | --- | --- | --- |
 | `YOUTUBE_API_KEY` | Video information | The `run` environment of GitHub Actions, a local `.env` |
 | `ANTHROPIC_API_KEY` | Tag estimation | The same |
-| `APP_CLIENT_ID`, `APP_PRIVATE_KEY` | The GitHub App the import opens its pull request as | The `run` environment |
+| `APP_CLIENT_ID`, `APP_PRIVATE_KEY` | The GitHub App the daily workflow opens its pull requests as | The `run` environment |
 
 `.env` is never committed. The repository is public, so no key may appear in code or logs.
 
@@ -686,11 +703,8 @@ Step 7 was done before steps 5 and 6, because the site is of use as soon as its 
 Of step 5 the automated import pull request is built (`sync.yml`), from the rule results
 alone; the Claude API judgement is not.
 
-Step 6 is built except for its schedules. The pages show a live stream, the import places one
-in a game, and `make check-removed` and `make refresh-live` do what the two daily runs will do.
-The removal check will open its pull request as the import does. The refresh waits for the
-identity that may write to `main` (section 12). Until both are scheduled the two commands are
-run by hand, and what they write reaches `main` through a pull request like any other change.
+Step 6 is built. The pages show a live stream, the import places one in a game, and the daily
+workflow runs the removal check and the refresh of the live streams beside the import.
 
 ## 12. Open
 
@@ -700,7 +714,6 @@ Each has a working assumption so that the work does not stop.
 | --- | --- | --- |
 | Renamed teams | One team with aliases. Only merged and joint teams are separate teams | When a renamed team first appears; the first import met none |
 | Short aliases whose team depends on the year | Accepted, and left to pull request review. 「WG」「ギース」「東京」「ブロンコス」 name ワイルドギース and 東京ブロンコス, which play as one joint team from 2026-2027, and 「群馬」 names 群馬スタリオンズ, which played as a joint team in 2021-2022. The dictionary has no season, so a new title with such a name is drafted as the old team without a flag | When a title does it |
-| Which identity the scheduled workflows act as | A GitHub App for the pull requests: the import opens its pull request with the App's token (section 6), and the removal check will do the same. Not decided for the live state, which reaches `main` without a pull request: with `github.token` that push is refused by the repository's ruleset, which lets only the repository's admins past it and asks for signed commits | For the pull requests, with `sync.yml`. For the live state, before the refresh of the live streams is scheduled |
 | Whether a game with `needsReview: true` may be merged | Not decided. CI does not look at the flag yet, and the pages show a flagged game like any other. No game carried the flag at publication, and until this is decided a flag is cleared before its pull request is merged | Before the Claude API judgement, the rest of step 5 |
 | Claude API model | Named by an environment variable, chosen by accuracy and cost | When the LLM judgement is built |
 
