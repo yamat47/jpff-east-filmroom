@@ -135,9 +135,13 @@ the `Makefile` invokes it with `docker compose -f docker/compose.yaml run`.
   exclusion list, and never rewrites a video the data already has. So a game corrected by hand
   stays corrected, and a video the rules cannot read is placed by hand: into a game, or onto the
   exclusion list with the reason.
-- **The import's pull request is corrected on its own branch.** While it is open, the daily
-  run (`sync.yml`) adds to `import/new-videos` and keeps what a person pushed there. It writes
-  the body of the pull request again on every run, so a note for later goes into a comment.
+- **The import's pull request is corrected on its own branch, in the data alone.** While it is
+  open, the daily run (`sync.yml`) adds to `import/new-videos` and keeps what a person pushed
+  there. That run executes the branch with the keys of the import, so it refuses a branch that
+  differs from `main` outside `data/`: an alias goes into `data/teams.yaml` on the branch, and
+  a title rule or its fixture goes to `main` in a pull request of its own, from where the next
+  run merges it into the branch. The run writes the body of the pull request again every time,
+  so a note for later goes into a comment.
 - **The refresh touches three values.** `make refresh-live` writes the state, the scheduled
   start and the length of a live stream, and nothing else of a game or a video: not the date,
   not the title. `make check-removed` only takes videos out.

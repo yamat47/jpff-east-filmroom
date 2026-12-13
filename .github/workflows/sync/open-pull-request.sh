@@ -16,6 +16,8 @@ base="$GITHUB_REF_NAME"
 git add -A data
 if git diff --cached --quiet; then
   echo "The import wrote nothing."
+  # Without an open pull request there is nothing to open one with, and no text to rewrite.
+  [ -n "$PULL_REQUEST" ] || exit 0
 else
   # The commit is built through the Git Database API instead of `git commit` and `git push`:
   # GitHub signs a commit a GitHub App creates there without an explicit author, and main
@@ -67,16 +69,12 @@ else
   echo "Committed the draft to $BRANCH as $commit."
 fi
 
-if [ -z "$PULL_REQUEST" ] && git diff --cached --quiet; then
-  exit 0
-fi
-
 # The whole text is the import's, written again on every run: the draft is told against main,
 # so it lists everything the pull request adds, as a person has corrected it since.
 body="$RUNNER_TEMP/pull-request-body.md"
 {
   cat <<'TEXT'
-Drafted by the daily import from the titles of the channel's new videos. Check each game against its videos, correct the season files on this branch, and merge.
+Drafted by the daily import from the titles of the channel's new videos. Check each game against its videos, correct the files under `data/` on this branch, set `needsReview` to `false` in each game that is checked, and merge. A change to anything but the data goes to `main` in a pull request of its own.
 
 While this pull request is open the import adds to it, and writes this text again on every run.
 

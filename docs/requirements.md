@@ -330,6 +330,12 @@ since then reads the new videos. The body of the pull request is written again o
 lists everything the pull request adds to `main` as it stands on the branch, not what the last
 run added.
 
+Only the data is corrected on that branch. The run executes what the branch holds, with the
+keys of section 10, and nothing protects the branch as the ruleset protects `main`. So a run
+refuses a branch that differs from `main` outside `data/`. A new alias is data
+(`data/teams.yaml`). A title rule and its fixture are not: they reach `main` through a pull
+request of their own, and the next run merges them into the branch.
+
 A video the rules cannot read changes no file. It is listed in the body, and the run fails
 while there is one, with a pull request open or without: the failed run is the notice that a
 video waits for a person, who places it in a game or on the exclusion list.
@@ -603,8 +609,10 @@ cost is the domain and a small Claude API bill.
 `.env` is never committed. The repository is public, so no key may appear in code or logs.
 
 The scheduled workflows read their secrets from the Actions environment `run`, which only
-`main` may use, so a branch that edits a workflow reaches none of them. The environment is
-declared in yamat47/infra-github; the values are set by hand.
+`main` may use, so a branch that edits a workflow reaches none of them. The one branch a
+scheduled run checks out besides `main` is that of the import's open pull request, and only
+while it differs from `main` in the data alone (section 6). The environment is declared in
+yamat47/infra-github; the values are set by hand.
 
 The GitHub App is registered by hand under the owner's account and installed on this
 repository alone. It may read and write contents and pull requests, and nothing else.
@@ -693,7 +701,7 @@ Each has a working assumption so that the work does not stop.
 | Renamed teams | One team with aliases. Only merged and joint teams are separate teams | When a renamed team first appears; the first import met none |
 | Short aliases whose team depends on the year | Accepted, and left to pull request review. 「WG」「ギース」「東京」「ブロンコス」 name ワイルドギース and 東京ブロンコス, which play as one joint team from 2026-2027, and 「群馬」 names 群馬スタリオンズ, which played as a joint team in 2021-2022. The dictionary has no season, so a new title with such a name is drafted as the old team without a flag | When a title does it |
 | Which identity the scheduled workflows act as | A GitHub App for the pull requests: the import opens its pull request with the App's token (section 6), and the removal check will do the same. Not decided for the live state, which reaches `main` without a pull request: with `github.token` that push is refused by the repository's ruleset, which lets only the repository's admins past it and asks for signed commits | For the pull requests, with `sync.yml`. For the live state, before the refresh of the live streams is scheduled |
-| Whether a game with `needsReview: true` may be merged | Not decided. CI does not look at the flag yet, and the pages show a flagged game like any other. No game carried the flag at publication, and until this is decided a flag is cleared before its pull request is merged | Before step 5 |
+| Whether a game with `needsReview: true` may be merged | Not decided. CI does not look at the flag yet, and the pages show a flagged game like any other. No game carried the flag at publication, and until this is decided a flag is cleared before its pull request is merged | Before the Claude API judgement, the rest of step 5 |
 | Claude API model | Named by an environment variable, chosen by accuracy and cost | When the LLM judgement is built |
 
 ## Sources

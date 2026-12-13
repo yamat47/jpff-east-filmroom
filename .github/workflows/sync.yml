@@ -27,7 +27,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Holds the YouTube key and the key of the GitHub App. Only main may use it (declared in
-    # yamat47/infra-github), so a branch that edits this workflow reaches neither.
+    # yamat47/infra-github), so a branch that edits this workflow reaches neither. The branch
+    # of the pull request is checked out below only while it differs from main in data/ alone.
     environment: run
     permissions:
       contents: read # checkout
@@ -72,12 +73,23 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Import the new videos
+        id: import
         shell: bash
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
         run: |
-          pnpm run --silent sync --base="$RUNNER_TEMP/main/data" | tee "$RUNNER_TEMP/draft.md"
+          # The status 3 says that a video was left unread (scripts/sync.ts). The draft is
+          # whole all the same, so the next step runs, and the last one fails the run.
+          status=0
+          pnpm run --silent sync --base="$RUNNER_TEMP/main/data" --fail-on-unread \
+            > "$RUNNER_TEMP/draft.md" || status=$?
+          cat "$RUNNER_TEMP/draft.md"
           cat "$RUNNER_TEMP/draft.md" >> "$GITHUB_STEP_SUMMARY"
+          case "$status" in
+            0) ;;
+            3) echo "unread=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
 
       - name: Commit the draft and open the pull request
         env:
@@ -88,10 +100,8 @@ jobs:
       # A video the rules cannot read changes no file, so on its own it opens no pull request,
       # and the text of an open one is rewritten without a notice. The failed run is the notice,
       # every day until a person has placed the video in a game or on the exclusion list.
-      # `Unread:` is the heading the draft gives those videos (renderDraft).
       - name: Fail while a video is left unread
+        if: steps.import.outputs.unread == 'true'
         run: |
-          if grep -qx 'Unread:' "$RUNNER_TEMP/draft.md"; then
-            echo "::error::The import left a video unread. Place it by hand: the run's summary lists it."
-            exit 1
-          fi
+          echo "::error::The import left a video unread. Place it by hand: the run's summary lists it."
+          exit 1
