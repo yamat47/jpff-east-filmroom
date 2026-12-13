@@ -8,9 +8,11 @@
 # working tree is the one checkout-draft.sh left, with the import's changes in it.
 set -euo pipefail
 
+# shellcheck source-path=SCRIPTDIR
+source "$(dirname "$0")/github.sh"
+
 draft="$1"
 api="repos/$GITHUB_REPOSITORY"
-base="$GITHUB_REF_NAME"
 
 # The import writes season files and nothing else.
 git add -A data
@@ -19,47 +21,13 @@ if git diff --cached --quiet; then
   # Without an open pull request there is nothing to open one with, and no text to rewrite.
   [ -n "$PULL_REQUEST" ] || exit 0
 else
-  # The commit is built through the Git Database API instead of `git commit` and `git push`:
-  # GitHub signs a commit a GitHub App creates there without an explicit author, and main
-  # takes signed commits only. The same steps as update-skills.yml of yamat47/github-toolkit.
-  #
-  # Each raw record is ":<old mode> <new mode> <old sha> <new sha> <status>\0<path>\0".
-  tree="$(git diff --cached --raw --no-abbrev --no-renames -z \
-    | while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
-        read -r _ mode old_sha sha status <<< "$meta"
-        if [ "$status" != D ] && [ "$sha" != "$old_sha" ]; then
-          git cat-file blob "$sha" | base64 -w0 \
-            | jq -Rs '{content: ., encoding: "base64"}' \
-            | gh api "$api/git/blobs" --input - --silent
-        fi
-        jq -cn --arg path "$path" --arg mode "$mode" --arg sha "$sha" --arg status "$status" \
-          'if $status == "D" then {path: $path, mode: "100644", type: "blob", sha: null}
-           else {path: $path, mode: $mode, type: "blob", sha: $sha} end'
-      done \
-    | jq -s --arg base "$(git rev-parse 'HEAD^{tree}')" '{base_tree: $base, tree: .}' \
-    | gh api "$api/git/trees" --input - --jq .sha)"
-  # Object IDs are content hashes, so the tree on GitHub must equal the index. This is also
-  # the guard for a blob upload that failed inside the pipeline above.
-  staged="$(git write-tree)"
-  if [ "$tree" != "$staged" ]; then
-    echo "::error::tree $tree created through the API does not match the staged tree $staged"
-    exit 1
-  fi
-
-  # No author and no committer: setting either stops GitHub from signing.
-  created="$(gh api "$api/git/commits" -f "message=feat(data): draft the games of new videos" \
-    -f "tree=$tree" -f "parents[]=$(git rev-parse HEAD)" \
-    --jq '"\(.sha) \(.verification.verified) \(.verification.reason)"')"
-  read -r commit verified reason <<< "$created"
-  if [ "$verified" != true ]; then
-    echo "::warning::commit $commit is not verified ($reason); main takes signed commits only"
-  fi
+  commit="$("$(dirname "$0")/commit.sh" "feat(data): draft the games of new videos")"
 
   if [ -n "$PULL_REQUEST" ]; then
     # Not forced: a push a person made since this run checked the branch out fails the run,
     # and the next run adds to what they pushed.
     gh api -X PATCH "$api/git/refs/heads/$BRANCH" -f "sha=$commit" --silent
-  elif [ -n "$(gh api "$api/git/matching-refs/heads/$BRANCH" --jq ".[] | select(.ref == \"refs/heads/$BRANCH\") | .ref")" ]; then
+  elif [ -n "$(branch_tip "$BRANCH")" ]; then
     # A branch without an open pull request is what a closed one left behind. Its draft was
     # turned down, and this one starts from main.
     gh api -X PATCH "$api/git/refs/heads/$BRANCH" -f "sha=$commit" -F force=true --silent
@@ -82,9 +50,4 @@ TEXT
   cat "$draft"
 } > "$body"
 
-if [ -z "$PULL_REQUEST" ]; then
-  gh api "$api/pulls" -f "title=feat(data): add the games of new videos" \
-    -f "head=$BRANCH" -f "base=$base" -F "body=@$body" --jq .html_url
-else
-  gh api -X PATCH "$api/pulls/$PULL_REQUEST" -F "body=@$body" --jq .html_url
-fi
+put_pull_request "$PULL_REQUEST" "$BRANCH" "feat(data): add the games of new videos" "$body"

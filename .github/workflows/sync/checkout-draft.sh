@@ -13,6 +13,9 @@
 # pull request, empty when there is none.
 set -euo pipefail
 
+# shellcheck source-path=SCRIPTDIR
+source "$(dirname "$0")/github.sh"
+
 api="repos/$GITHUB_REPOSITORY"
 base="$GITHUB_REF_NAME"
 
@@ -23,7 +26,7 @@ main="$(git rev-parse HEAD)"
 mkdir -p "$RUNNER_TEMP/main"
 git archive "$main" data | tar -x -C "$RUNNER_TEMP/main"
 
-pr="$(gh api "$api/pulls?state=open&head=$GITHUB_REPOSITORY_OWNER:$BRANCH&base=$base" --jq '.[0].number // empty')"
+pr="$(open_pull_request "$BRANCH")"
 echo "pull-request=$pr" >> "$GITHUB_OUTPUT"
 
 if [ -z "$pr" ]; then
