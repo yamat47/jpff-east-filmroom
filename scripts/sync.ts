@@ -9,7 +9,12 @@
 //
 // `--fail-if-waiting` ends the run with the status WAITS_FOR_A_PERSON when a video was left
 // unread, after the files are written and the draft is printed.
+//
+// `--save-unread=<file>` writes the unread videos there as YouTube gave them, with the reason
+// of each. The draft names them by ID and title alone, and whoever places one by hand, a
+// person or Claude in the daily workflow, needs the rest of what a video holds in the data.
 import { randomInt } from "node:crypto";
+import { writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
@@ -34,6 +39,7 @@ const { values } = parseArgs({
     season: { type: "string", multiple: true },
     base: { type: "string" },
     "fail-if-waiting": { type: "boolean", default: false },
+    "save-unread": { type: "string" },
   },
 });
 // A mistyped season would otherwise match nothing and write nothing, without a word.
@@ -66,5 +72,9 @@ const games = after.seasons.flatMap((season) => season.games);
 
 console.log(renderDraft({ games: gamesAheadOf(base, games), unread: draft.unread }, after.teams));
 console.log(renderOtherAdditions(base, after));
+
+if (values["save-unread"] !== undefined) {
+  await writeFile(values["save-unread"], `${JSON.stringify(draft.unread, null, 2)}\n`);
+}
 
 if (values["fail-if-waiting"] && draft.unread.length > 0) process.exitCode = WAITS_FOR_A_PERSON;
