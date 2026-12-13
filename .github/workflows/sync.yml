@@ -1,0 +1,97 @@
+# Runs the import (`make sync`) once a day and leaves what it drafts as a pull request, which a
+# person checks, corrects and merges. docs/requirements.md, section 6.
+name: Sync
+
+on:
+  schedule:
+    - cron: "17 21 * * *" # 06:17 in Japan
+  # By hand, right after the channel has uploaded. From main only: the environment below
+  # admits no other branch.
+  workflow_dispatch:
+
+# One run at a time, to its end: two runs would draft the same video twice, each under a game
+# ID of its own.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  # The branch of the pull request. While that is open the import adds to it.
+  BRANCH: import/new-videos
+
+jobs:
+  sync:
+    name: draft the games of new videos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Holds the YouTube key and the key of the GitHub App. Only main may use it (declared in
+    # yamat47/infra-github), so a branch that edits this workflow reaches neither.
+    environment: run
+    permissions:
+      contents: read # checkout
+    steps:
+      # The pull request is the App's and not github.token's: a pull request opened with
+      # github.token starts no CI, and the check of the data is what lets a person merge it.
+      # github-toolkit is referenced at @main rather than pinned by SHA; the reason is in ci.yml.
+      - name: Create the token of the GitHub App
+        id: app-token
+        uses: yamat47/github-toolkit/actions/create-github-app-token@main
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write # the commit and the branch
+          permission-pull-requests: write # the pull request and its text
+
+      - name: Checkout
+        uses: yamat47/github-toolkit/actions/checkout@main
+        with:
+          # Every later step reaches GitHub through the API with the App's token.
+          persist-credentials: false
+
+      - name: Check out the branch of the open pull request
+        id: draft
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: .github/workflows/sync/checkout-draft.sh
+
+      # No pnpm store cache, as in deploy.yml: a cache entry is shared across branches, and this
+      # job holds keys.
+      - name: Setup pnpm
+        # The version is read from packageManager in package.json.
+        uses: yamat47/github-toolkit/actions/setup-pnpm@main
+
+      - name: Setup Node.js
+        uses: yamat47/github-toolkit/actions/setup-node@main
+        with:
+          node-version-file: .node-version
+          package-manager-cache: "false"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Import the new videos
+        shell: bash
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          pnpm run --silent sync --base="$RUNNER_TEMP/main/data" | tee "$RUNNER_TEMP/draft.md"
+          cat "$RUNNER_TEMP/draft.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit the draft and open the pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PULL_REQUEST: ${{ steps.draft.outputs.pull-request }}
+        run: .github/workflows/sync/open-pull-request.sh "$RUNNER_TEMP/draft.md"
+
+      # A video the rules cannot read changes no file, so on its own it opens no pull request,
+      # and the text of an open one is rewritten without a notice. The failed run is the notice,
+      # every day until a person has placed the video in a game or on the exclusion list.
+      # `Unread:` is the heading the draft gives those videos (renderDraft).
+      - name: Fail while a video is left unread
+        run: |
+          if grep -qx 'Unread:' "$RUNNER_TEMP/draft.md"; then
+            echo "::error::The import left a video unread. Place it by hand: the run's summary lists it."
+            exit 1
+          fi

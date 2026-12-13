@@ -39,10 +39,10 @@ scope changes that file in the same pull request.
 | `tests/` | Vitest tests of the functions under `src/lib/` and `scripts/` |
 | `tests/fixtures/titles.txt` | Real titles from the channel, one per line, each followed by the date, the two team IDs and the part the rules must read from it (tab-separated, `-` for what they leave unread). Add a title as written when a new way of writing one turns up, and replace a `-` when its team is registered |
 | `docker/`, `Makefile` | Development image and compose, and the entry point for development commands |
-| `.github/workflows/` | `ci.yml` (the checks of a pull request), `deploy.yml` (a merge into `main` builds the site and publishes it on GitHub Pages), `update-skills.yml` (the agent skills, once a month) |
+| `.github/workflows/` | `ci.yml` (the checks of a pull request), `deploy.yml` (a merge into `main` builds the site and publishes it on GitHub Pages), `sync.yml` (the import once a day, as a pull request; the steps that are scripts are in `sync/`), `update-skills.yml` (the agent skills, once a month) |
 
 `docs/requirements.md` lists the files that are still to come (the Claude API judgement, and
-the workflows that run the import, the removal check and the refresh once a day).
+the workflows that run the removal check and the refresh once a day).
 
 ## Always run commands through make
 
@@ -135,6 +135,9 @@ the `Makefile` invokes it with `docker compose -f docker/compose.yaml run`.
   exclusion list, and never rewrites a video the data already has. So a game corrected by hand
   stays corrected, and a video the rules cannot read is placed by hand: into a game, or onto the
   exclusion list with the reason.
+- **The import's pull request is corrected on its own branch.** While it is open, the daily
+  run (`sync.yml`) adds to `import/new-videos` and keeps what a person pushed there. It writes
+  the body of the pull request again on every run, so a note for later goes into a comment.
 - **The refresh touches three values.** `make refresh-live` writes the state, the scheduled
   start and the length of a live stream, and nothing else of a game or a video: not the date,
   not the title. `make check-removed` only takes videos out.

@@ -319,6 +319,26 @@ The pull request body has a table with, per video, the original title, the parse
 estimated type with its grounds, and whether it needs review. A video judged not to be a game is
 in the same pull request as an addition to the exclusion list.
 
+The workflow is `sync.yml`. Until step 5 is built it opens the pull request from the rule
+results alone (section 7).
+
+While the import's pull request is open, a run works on the branch of that pull request
+(`import/new-videos`) and not on `main`. A person corrects the draft on that branch, and the
+import only adds: a run that began again from `main` would drop the corrections and draw every
+game ID anew. `main` is merged into the branch first, so that a title rule or an alias merged
+since then reads the new videos. The body of the pull request is written again on every run. It
+lists everything the pull request adds to `main` as it stands on the branch, not what the last
+run added.
+
+A video the rules cannot read changes no file. It is listed in the body, and the run fails
+while there is one, with a pull request open or without: the failed run is the notice that a
+video waits for a person, who places it in a game or on the exclusion list.
+
+The commits and the pull request are those of a GitHub App (section 10). A pull request opened
+with the token of the workflow itself would start no CI, and the check of the data is what
+lets a person merge it. GitHub signs the commits the App creates through its API, which `main`
+asks of every commit.
+
 ### Detecting removed videos (GitHub Actions, once a day)
 
 1. Ask the YouTube Data API for every video of every game. The exclusion list is not asked: a
@@ -536,6 +556,8 @@ and no database.
     ├── ci.yml            per pull request: validation, tests, build
     ├── deploy.yml        on push to main: build and publish
     ├── sync.yml          once a day, and by hand
+    ├── sync/             the steps of sync.yml that are scripts: the branch a run works on,
+    │                     and the commit and the pull request
     ├── check-removed.yml once a day, and by hand
     ├── refresh-live.yml  the live streams; how often is decided with the workflow
     └── update-skills.yml once a month: the agent skills under .claude/skills/
@@ -574,10 +596,18 @@ cost is the domain and a small Claude API bill.
 
 | Secret | Used for | Kept in |
 | --- | --- | --- |
-| `YOUTUBE_API_KEY` | Video information | GitHub Actions secrets, a local `.env` |
+| `YOUTUBE_API_KEY` | Video information | The `run` environment of GitHub Actions, a local `.env` |
 | `ANTHROPIC_API_KEY` | Tag estimation | The same |
+| `APP_CLIENT_ID`, `APP_PRIVATE_KEY` | The GitHub App the import opens its pull request as | The `run` environment |
 
 `.env` is never committed. The repository is public, so no key may appear in code or logs.
+
+The scheduled workflows read their secrets from the Actions environment `run`, which only
+`main` may use, so a branch that edits a workflow reaches none of them. The environment is
+declared in yamat47/infra-github; the values are set by hand.
+
+The GitHub App is registered by hand under the owner's account and installed on this
+repository alone. It may read and write contents and pull requests, and nothing else.
 
 The YouTube key: create a project in Google Cloud Console, enable "YouTube Data API v3", create
 an API key under "Credentials", and restrict it to that API. Only public data is read, so no
@@ -594,8 +624,10 @@ When something fails:
 - A failed import does not touch the published site. The next run retries.
 - Failures are noticed through GitHub Actions notifications. No monitoring of its own.
 - A pull request that fails data validation cannot be merged.
-- GitHub disables scheduled workflows in a public repository after a long time without
-  activity. What that means for the off-season is checked when the schedules are implemented.
+- GitHub disables the scheduled workflows of a public repository after 60 days without
+  activity in the repository. Between two seasons the import changes nothing for months, and
+  the schedule then lives on the other changes that reach the repository, such as the merges
+  of dependency updates. A workflow that was disabled is enabled again from the Actions page.
 
 On the site:
 
@@ -643,11 +675,14 @@ Step 3 can change the parsing rules, which is why real data comes before the pag
 
 Step 7 was done before steps 5 and 6, because the site is of use as soon as its pages are.
 
+Of step 5 the automated import pull request is built (`sync.yml`), from the rule results
+alone; the Claude API judgement is not.
+
 Step 6 is built except for its schedules. The pages show a live stream, the import places one
 in a game, and `make check-removed` and `make refresh-live` do what the two daily runs will do.
-The workflows that run them, and the import, once a day wait for the identity they act as
-(section 12). Until then the three commands are run by hand, and what they write reaches
-`main` through a pull request like any other change.
+The removal check will open its pull request as the import does. The refresh waits for the
+identity that may write to `main` (section 12). Until both are scheduled the two commands are
+run by hand, and what they write reaches `main` through a pull request like any other change.
 
 ## 12. Open
 
@@ -657,7 +692,7 @@ Each has a working assumption so that the work does not stop.
 | --- | --- | --- |
 | Renamed teams | One team with aliases. Only merged and joint teams are separate teams | When a renamed team first appears; the first import met none |
 | Short aliases whose team depends on the year | Accepted, and left to pull request review. 「WG」「ギース」「東京」「ブロンコス」 name ワイルドギース and 東京ブロンコス, which play as one joint team from 2026-2027, and 「群馬」 names 群馬スタリオンズ, which played as a joint team in 2021-2022. The dictionary has no season, so a new title with such a name is drafted as the old team without a flag | When a title does it |
-| Which identity the scheduled workflows act as | Not decided. With `github.token` a push to `main` is refused by the repository's ruleset, which also asks for signed commits, and a pull request it opens starts neither CI nor a deployment. A GitHub App token for the pull requests is the likely answer; how the live state reaches `main` is decided with it | Before the first scheduled workflow: the import, the removal check or the refresh of the live streams |
+| Which identity the scheduled workflows act as | A GitHub App for the pull requests: the import opens its pull request with the App's token (section 6), and the removal check will do the same. Not decided for the live state, which reaches `main` without a pull request: with `github.token` that push is refused by the repository's ruleset, which lets only the repository's admins past it and asks for signed commits | For the pull requests, with `sync.yml`. For the live state, before the refresh of the live streams is scheduled |
 | Whether a game with `needsReview: true` may be merged | Not decided. CI does not look at the flag yet, and the pages show a flagged game like any other. No game carried the flag at publication, and until this is decided a flag is cleared before its pull request is merged | Before step 5 |
 | Claude API model | Named by an environment variable, chosen by accuracy and cost | When the LLM judgement is built |
 

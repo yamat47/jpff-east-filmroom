@@ -37,6 +37,9 @@ read is listed as unread and placed by hand; `make game-id` prints the ID for a 
 made that way. The import needs `YOUTUBE_API_KEY` in `.env`
 ([`.env.example`](.env.example) says where the key comes from).
 
+Once a day a workflow ([`sync.yml`](.github/workflows/sync.yml)) runs the same import and
+leaves what it drafted as a pull request. While that is open, the next runs add to it.
+
 Two more commands ask YouTube about the videos the data already has, with the same key.
 `make check-removed` takes the videos that were deleted or made private out of the season files
 and prints the removal for a pull request body. `make refresh-live` brings the live streams up
