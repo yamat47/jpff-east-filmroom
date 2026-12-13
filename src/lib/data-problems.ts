@@ -3,12 +3,33 @@ import type { Game, SiteData } from "./schema.ts";
 import { spellingsOf } from "./team-spellings.ts";
 
 /**
- * What the files under data/ get wrong when read together. Each file already fits its schema;
- * these are the rules that span files or entries, and the one rule a draft may break while it
- * is read (`needsReview`). An empty result means the data is consistent and may be merged.
+ * What keeps the files under data/ from being merged: what they get wrong when read together,
+ * and the games that still wait for a person's check. An empty result means the data may be
+ * merged.
  */
 export function findDataProblems(data: SiteData): string[] {
+  return [...findInconsistencies(data), ...unreviewedGames(data)];
+}
+
+/**
+ * What the files under data/ get wrong when read together. Each file already fits its schema;
+ * these are the rules that span files or entries. A draft has to pass them too.
+ */
+export function findInconsistencies(data: SiteData): string[] {
   return [...teamProblems(data), ...gameProblems(data), ...videoProblems(data)];
+}
+
+// Not a rule of the schema, though it concerns one entry: the import writes the flag into the
+// file of a draft, and a draft has to be read back. What may not happen is that the draft is
+// merged as it is.
+function unreviewedGames({ seasons }: SiteData): string[] {
+  return seasons
+    .flatMap(({ games }) => games)
+    .filter((game) => game.needsReview)
+    .map(
+      (game) =>
+        `${nameOf(game)}: waits for a person's check (set needsReview to false once it is checked)`,
+    );
 }
 
 function teamProblems({ teams }: SiteData): string[] {
@@ -60,14 +81,6 @@ function gameProblems({ teams, seasons }: SiteData): string[] {
 
       if (game.season !== season) {
         problems.push(`${nameOf(game)}: season ${game.season} is in the file of ${season}`);
-      }
-      // Not a rule of the schema, though it concerns one entry: the import writes the flag
-      // into the file of a draft, and a draft has to be read back. What may not happen is
-      // that the draft is merged as it is.
-      if (game.needsReview) {
-        problems.push(
-          `${nameOf(game)}: waits for a person's check (set needsReview to false once it is checked)`,
-        );
       }
       for (const teamId of game.teams) {
         if (!teamIds.has(teamId))
