@@ -1,0 +1,378 @@
+# Brings the data in line with the channel once a day, and leaves what it found as three pull
+# requests: the games of new videos (`make sync`, completed by Claude), the removal of videos
+# that are gone (`make check-removed`), and the state of the live streams
+# (`make refresh-live`). A person checks and merges each one. No job merges a pull request or
+# turns on auto-merge. docs/requirements.md, sections 6 and 7.
+name: Sync
+
+on:
+  schedule:
+    - cron: "17 21 * * *" # 06:17 in Japan
+  # By hand, right after the channel has uploaded. From main only: the environment below
+  # admits no other branch.
+  workflow_dispatch:
+
+# One run at a time, to its end: two runs would draft the same video twice, each under a game
+# ID of its own.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  # The branch of the import's pull request. While that is open the import adds to it.
+  IMPORT_BRANCH: import/new-videos
+  # The model Claude Code completes the draft with.
+  CLAUDE_MODEL: opus
+
+jobs:
+  # The import, in three jobs: the title rules draft, Claude completes the draft, and the pull
+  # request is opened. They are apart because of what each holds. Claude reads titles and pages
+  # nobody here wrote, so its job has no key but its own, and the job that holds the App's
+  # token takes nothing from it but files under data/ that have passed a check.
+  draft:
+    name: draft the games of new videos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Holds the keys of this workflow. Only main may use it (declared in yamat47/infra-github),
+    # so a branch that edits this workflow reaches none. The branch of the pull request is
+    # checked out below only while it differs from main in data/ alone.
+    environment: run
+    permissions:
+      contents: read # checkout
+    outputs:
+      pull-request: ${{ steps.draft.outputs.pull-request }}
+      parent: ${{ steps.draft.outputs.parent }}
+      judge: ${{ steps.handoff.outputs.judge }}
+    steps:
+      # github-toolkit is referenced at @main rather than pinned by SHA; the reason is in ci.yml.
+      - name: Create the token of the GitHub App
+        id: app-token
+        uses: yamat47/github-toolkit/actions/create-github-app-token@main
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write # merges main into the branch of the open pull request
+          permission-pull-requests: read # finds that pull request
+
+      - name: Checkout
+        uses: yamat47/github-toolkit/actions/checkout@main
+        with:
+          # Every later step reaches GitHub through the API with the App's token.
+          persist-credentials: false
+
+      - name: Check out the branch of the open pull request
+        id: draft
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ env.IMPORT_BRANCH }}
+        run: .github/workflows/sync/checkout-draft.sh
+
+      # No pnpm store cache, as in deploy.yml: a cache entry is shared across branches, and this
+      # job holds keys.
+      - name: Setup pnpm
+        # The version is read from packageManager in package.json.
+        uses: yamat47/github-toolkit/actions/setup-pnpm@main
+
+      - name: Setup Node.js
+        uses: yamat47/github-toolkit/actions/setup-node@main
+        with:
+          node-version-file: .node-version
+          package-manager-cache: "false"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # For Claude to tell what this run added from what a person has checked.
+      - name: Keep the data the run starts from
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/handoff/before"
+          git archive HEAD data | tar -x -C "$RUNNER_TEMP/handoff/before"
+
+      # Without --base: what this run drafted, which is what Claude is asked about. The last
+      # job tells the whole pull request against main.
+      - name: Import the new videos
+        id: import
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: >-
+          .github/workflows/sync/report.sh "$RUNNER_TEMP/handoff/draft.md"
+          sync --save-unread="$RUNNER_TEMP/handoff/unread.json"
+
+      - name: Hand the draft on
+        id: handoff
+        env:
+          WAITS: ${{ steps.import.outputs.waits }}
+        run: |
+          cp -R data "$RUNNER_TEMP/handoff/data"
+          # IDs for the games Claude places by hand: an ID is drawn, never made up.
+          for _ in 1 2 3 4 5 6 7 8; do pnpm run --silent game-id; done > "$RUNNER_TEMP/handoff/ids.txt"
+          # Claude is asked only when this run drafted a game or left a video unread.
+          if [ -n "$(git status --porcelain -- data)" ] || [ "$WAITS" = true ]; then
+            echo "judge=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the draft
+        uses: yamat47/github-toolkit/actions/upload-artifact@main
+        with:
+          name: draft
+          path: ${{ runner.temp }}/handoff/
+          if-no-files-found: error
+          retention-days: 7
+
+  judge:
+    name: let Claude complete the draft
+    needs: draft
+    if: needs.draft.outputs.judge == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # For the token Claude Code signs in with. No step of this job is given another secret.
+    environment: run
+    permissions:
+      contents: read # checkout
+    steps:
+      # main, never the branch of the pull request: the instructions, the settings and the
+      # hooks Claude Code loads from the checkout are then code that was reviewed and merged.
+      - name: Checkout
+        uses: yamat47/github-toolkit/actions/checkout@main
+        with:
+          persist-credentials: false
+
+      - name: Download the draft
+        uses: yamat47/github-toolkit/actions/download-artifact@main
+        with:
+          name: draft
+          path: ${{ runner.temp }}/handoff
+
+      # Only data/ comes from the draft, and .tmp/ is ignored by git: what Claude is given to
+      # read has to be inside the working directory, the one place it may read.
+      - name: Put the draft into the checkout
+        run: |
+          rm -r data
+          cp -R "$RUNNER_TEMP/handoff/data" data
+          mkdir -p .tmp/judge
+          cp "$RUNNER_TEMP/handoff/draft.md" "$RUNNER_TEMP/handoff/unread.json" "$RUNNER_TEMP/handoff/ids.txt" .tmp/judge/
+          cp -R "$RUNNER_TEMP/handoff/before" .tmp/judge/before
+
+      - name: Setup Node.js
+        uses: yamat47/github-toolkit/actions/setup-node@main
+        with:
+          node-version-file: .node-version
+          package-manager-cache: "false"
+
+      # The version pinned in sync/judge/package.json, which Dependabot bumps.
+      - name: Install Claude Code
+        run: npm ci --prefix .github/workflows/sync/judge --no-audit --no-fund
+
+      - name: Let Claude complete the draft
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE: ${{ github.workspace }}/.github/workflows/sync/judge/node_modules/.bin/claude
+        run: .github/workflows/sync/judge/judge.sh "$RUNNER_TEMP/judged" "$RUNNER_TEMP/claude"
+
+      - name: Keep what Claude wrote
+        run: |
+          cp -R data "$RUNNER_TEMP/judged/data"
+          cat "$RUNNER_TEMP/judged/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # data/ and the report, which is all the next job may read of this one.
+      - name: Upload Claude's draft
+        uses: yamat47/github-toolkit/actions/upload-artifact@main
+        with:
+          name: judged
+          path: ${{ runner.temp }}/judged/
+          if-no-files-found: error
+          retention-days: 7
+
+      # What the CLI answered, for reading when a run went wrong. No job downloads it.
+      - name: Upload what Claude Code answered
+        if: ${{ !cancelled() }}
+        uses: yamat47/github-toolkit/actions/upload-artifact@main
+        with:
+          name: claude
+          path: ${{ runner.temp }}/claude/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  propose:
+    name: open the pull request for new videos
+    needs: [draft, judge]
+    # Also when Claude was not asked, or did not finish: the pull request is then opened from
+    # the rules alone.
+    if: ${{ !cancelled() && needs.draft.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: run
+    permissions:
+      contents: read # checkout
+    steps:
+      # The pull request is the App's and not github.token's: a pull request opened with
+      # github.token starts no CI, and the check of the data is what lets a person merge it.
+      - name: Create the token of the GitHub App
+        id: app-token
+        uses: yamat47/github-toolkit/actions/create-github-app-token@main
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write # the commit and the branch
+          permission-pull-requests: write # the pull request and its text
+
+      - name: Checkout
+        uses: yamat47/github-toolkit/actions/checkout@main
+        with:
+          persist-credentials: false
+
+      # The commit the first job checked out and checked: main, or the branch of the open pull
+      # request, which differs from main in data/ alone.
+      - name: Check out what the draft stands on
+        shell: bash
+        env:
+          PARENT: ${{ needs.draft.outputs.parent }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/main" "$RUNNER_TEMP/before"
+          git archive HEAD data | tar -x -C "$RUNNER_TEMP/main"
+          if [ "$PARENT" != "$(git rev-parse HEAD)" ]; then
+            git fetch --quiet --depth=1 origin "$PARENT"
+            git checkout --quiet --detach FETCH_HEAD
+          fi
+          git archive HEAD data | tar -x -C "$RUNNER_TEMP/before"
+
+      - name: Download the draft
+        uses: yamat47/github-toolkit/actions/download-artifact@main
+        with:
+          name: draft
+          path: ${{ runner.temp }}/handoff
+
+      - name: Download Claude's draft
+        if: needs.judge.result == 'success'
+        uses: yamat47/github-toolkit/actions/download-artifact@main
+        with:
+          name: judged
+          path: ${{ runner.temp }}/judged
+
+      - name: Setup pnpm
+        uses: yamat47/github-toolkit/actions/setup-pnpm@main
+
+      - name: Setup Node.js
+        uses: yamat47/github-toolkit/actions/setup-node@main
+        with:
+          node-version-file: .node-version
+          package-manager-cache: "false"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Take Claude's draft, or the rules' alone
+        env:
+          JUDGE: ${{ needs.judge.result }}
+        run: .github/workflows/sync/take-draft.sh "$RUNNER_TEMP/judgement.md"
+
+      # Asks YouTube once more, on the data as it is now: what is still unread, and with
+      # --base the whole of what the pull request adds to main.
+      - name: Tell the draft against main
+        id: import
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: >-
+          .github/workflows/sync/report.sh "$RUNNER_TEMP/draft.md"
+          sync --base="$RUNNER_TEMP/main/data"
+
+      - name: Commit the draft and open the pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ env.IMPORT_BRANCH }}
+          PULL_REQUEST: ${{ needs.draft.outputs.pull-request }}
+        run: >-
+          .github/workflows/sync/open-pull-request.sh
+          "$RUNNER_TEMP/draft.md" "$RUNNER_TEMP/judgement.md"
+
+      # A video nobody could place changes no file, so on its own it opens no pull request,
+      # and the text of an open one is rewritten without a notice. The failed job is the notice,
+      # every day until a person has placed the video in a game or on the exclusion list.
+      - name: Fail while a video is left unread
+        if: steps.import.outputs.waits == 'true'
+        run: |
+          echo "::error::The import left a video unread. Place it by hand: the job's summary lists it."
+          exit 1
+
+  # The two checks of the videos the data already has. Unlike the import they start from main
+  # on every run and their pull request holds nothing a person corrects, so the branch is
+  # written anew each time (sync/replace-pull-request.sh).
+  known-videos:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The same keys as the job above, from the same environment.
+    environment: run
+    permissions:
+      contents: read # checkout
+    strategy:
+      # One check says nothing of the other.
+      fail-fast: false
+      matrix:
+        include:
+          - name: draft the removal of videos that are gone
+            command: check-removed
+            branch: import/removed-videos
+            title: "fix(data): remove the videos YouTube no longer returns"
+            intro: >-
+              Drafted by the daily removal check. Merge to take the videos below off the
+              site, or leave this open while one of them may come back.
+          - name: draft the state of the live streams
+            command: refresh-live
+            branch: import/live-streams
+            title: "chore(data): bring the live streams up to date"
+            intro: >-
+              The state, the scheduled start and the length of the live streams as YouTube
+              reports them. Nothing here is a judgement: merge to bring the site up to date.
+    steps:
+      - name: Create the token of the GitHub App
+        id: app-token
+        uses: yamat47/github-toolkit/actions/create-github-app-token@main
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write # the commit and the branch
+          permission-pull-requests: write # the pull request and its text
+
+      - name: Checkout
+        uses: yamat47/github-toolkit/actions/checkout@main
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: yamat47/github-toolkit/actions/setup-pnpm@main
+
+      - name: Setup Node.js
+        uses: yamat47/github-toolkit/actions/setup-node@main
+        with:
+          node-version-file: .node-version
+          package-manager-cache: "false"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Ask YouTube about the known videos
+        id: check
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          COMMAND: ${{ matrix.command }}
+        run: .github/workflows/sync/report.sh "$RUNNER_TEMP/report.md" "$COMMAND"
+
+      - name: Open, rewrite or close the pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ matrix.branch }}
+          TITLE: ${{ matrix.title }}
+          INTRO: ${{ matrix.intro }}
+        run: .github/workflows/sync/replace-pull-request.sh "$RUNNER_TEMP/report.md"
+
+      # A stream that was put off keeps the date of its game, which is not YouTube's to decide,
+      # and changes no file. The failed job is the notice, until a person has corrected the game.
+      - name: Fail while something waits for a person
+        if: steps.check.outputs.waits == 'true'
+        run: |
+          echo "::error::The check found something only a person can settle: the job's summary names it."
+          exit 1
