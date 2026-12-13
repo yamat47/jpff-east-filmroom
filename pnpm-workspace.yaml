@@ -2,3 +2,13 @@
 # below 0.7.5 has a published advisory. Remove this when neither asks for a version below 0.7.5.
 overrides:
   fflate: 0.7.5
+
+# No version younger than 7 days (in minutes) is resolved, transitive ones included, the same
+# wait as Dependabot's cooldown. Strict, because the default falls back to the young version
+# and writes it into minimumReleaseAgeExclude on its own.
+minimumReleaseAge: 10080
+minimumReleaseAgeStrict: true
+# The author publishes the @yamat47 packages, so their releases are not held back. None is a
+# dependency here today; the pattern is the same in every repository of the author.
+minimumReleaseAgeExclude:
+  - '@yamat47/*'
