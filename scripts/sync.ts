@@ -7,9 +7,8 @@
 // workflow runs the import on the branch of the pull request it left open, and gives the data
 // of main: the draft then lists everything that pull request adds, not this run's part of it.
 //
-// `--fail-on-unread` ends the run with the status UNREAD_STATUS when a video was left unread,
-// after the files are written and the draft is printed. The workflow asks for it: an unread
-// video changes no file, and a status is what it can tell from a draft without reading it.
+// `--fail-if-waiting` ends the run with the status WAITS_FOR_A_PERSON when a video was left
+// unread, after the files are written and the draft is printed.
 import { randomInt } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -18,19 +17,17 @@ import { loadData } from "../src/lib/load-data.ts";
 import { SeasonId } from "../src/lib/schema.ts";
 import { SITE } from "../src/site.ts";
 import { draftGames, gamesAheadOf, renderDraft, seasonFilesOf } from "./draft-games.ts";
+import { WAITS_FOR_A_PERSON } from "./exit-status.ts";
 import { writeSeasonFiles } from "./season-files.ts";
 import { createYoutubeClient, requireApiKey } from "./youtube.ts";
 
 const DATA_DIR = new URL("../data/", import.meta.url);
 
-// Not 1, which Node ends with when the import itself fails.
-const UNREAD_STATUS = 3;
-
 const { values } = parseArgs({
   options: {
     season: { type: "string", multiple: true },
     base: { type: "string" },
-    "fail-on-unread": { type: "boolean", default: false },
+    "fail-if-waiting": { type: "boolean", default: false },
   },
 });
 // A mistyped season would otherwise match nothing and write nothing, without a word.
@@ -60,4 +57,4 @@ const games = (await loadData(DATA_DIR)).seasons.flatMap((season) => season.game
 
 console.log(renderDraft({ games: gamesAheadOf(base, games), unread: draft.unread }, data.teams));
 
-if (values["fail-on-unread"] && draft.unread.length > 0) process.exitCode = UNREAD_STATUS;
+if (values["fail-if-waiting"] && draft.unread.length > 0) process.exitCode = WAITS_FOR_A_PERSON;

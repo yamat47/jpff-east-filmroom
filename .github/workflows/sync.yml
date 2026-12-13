@@ -72,24 +72,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # --base: the draft is told against main, so it lists everything the pull request adds.
       - name: Import the new videos
         id: import
-        shell: bash
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: |
-          # The status 3 says that a video was left unread (scripts/sync.ts). The draft is
-          # whole all the same, so the next step runs, and the last one fails the run.
-          status=0
-          pnpm run --silent sync --base="$RUNNER_TEMP/main/data" --fail-on-unread \
-            > "$RUNNER_TEMP/draft.md" || status=$?
-          cat "$RUNNER_TEMP/draft.md"
-          cat "$RUNNER_TEMP/draft.md" >> "$GITHUB_STEP_SUMMARY"
-          case "$status" in
-            0) ;;
-            3) echo "unread=true" >> "$GITHUB_OUTPUT" ;;
-            *) exit "$status" ;;
-          esac
+        run: >-
+          .github/workflows/sync/report.sh "$RUNNER_TEMP/draft.md"
+          sync --base="$RUNNER_TEMP/main/data"
 
       - name: Commit the draft and open the pull request
         env:
@@ -101,7 +91,7 @@ jobs:
       # and the text of an open one is rewritten without a notice. The failed run is the notice,
       # every day until a person has placed the video in a game or on the exclusion list.
       - name: Fail while a video is left unread
-        if: steps.import.outputs.unread == 'true'
+        if: steps.import.outputs.waits == 'true'
         run: |
           echo "::error::The import left a video unread. Place it by hand: the run's summary lists it."
           exit 1
