@@ -6,6 +6,10 @@
 // `--base=<directory>` names another copy of data/ for the draft to be told against. The daily
 // workflow runs the import on the branch of the pull request it left open, and gives the data
 // of main: the draft then lists everything that pull request adds, not this run's part of it.
+//
+// `--fail-on-unread` ends the run with the status UNREAD_STATUS when a video was left unread,
+// after the files are written and the draft is printed. The workflow asks for it: an unread
+// video changes no file, and a status is what it can tell from a draft without reading it.
 import { randomInt } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -19,10 +23,14 @@ import { createYoutubeClient, requireApiKey } from "./youtube.ts";
 
 const DATA_DIR = new URL("../data/", import.meta.url);
 
+// Not 1, which Node ends with when the import itself fails.
+const UNREAD_STATUS = 3;
+
 const { values } = parseArgs({
   options: {
     season: { type: "string", multiple: true },
     base: { type: "string" },
+    "fail-on-unread": { type: "boolean", default: false },
   },
 });
 // A mistyped season would otherwise match nothing and write nothing, without a word.
@@ -51,3 +59,5 @@ const base = values.base === undefined ? data : await loadData(pathToFileURL(`${
 const games = (await loadData(DATA_DIR)).seasons.flatMap((season) => season.games);
 
 console.log(renderDraft({ games: gamesAheadOf(base, games), unread: draft.unread }, data.teams));
+
+if (values["fail-on-unread"] && draft.unread.length > 0) process.exitCode = UNREAD_STATUS;
