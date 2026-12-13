@@ -188,6 +188,23 @@ export function seasonFilesOf(data: SiteData, drafted: readonly Game[]): Map<str
   return files;
 }
 
+/**
+ * The games that hold a video `base` has in no game, whole and in the order of a season file.
+ * Against the data a run began with, they are the games that run drafted. Against the data of
+ * `main`, they are everything an open pull request adds, whichever run drafted it and whatever
+ * a person has corrected since.
+ */
+export function gamesAheadOf(base: SiteData, games: readonly Game[]): Game[] {
+  const inBase = new Set(
+    base.seasons.flatMap((season) =>
+      season.games.flatMap((game) => game.videos.map((video) => video.videoId)),
+    ),
+  );
+  return games
+    .filter((game) => game.videos.some((video) => !inBase.has(video.videoId)))
+    .sort(byDateAndTeams);
+}
+
 // What the person who checks a draft cannot read from the title: that the video is a stream,
 // and where it stands.
 function streamNote({ live }: Pick<Video, "live">): string {

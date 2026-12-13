@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { draftGames, renderDraft, seasonFilesOf } from "../scripts/draft-games.ts";
+import { draftGames, gamesAheadOf, renderDraft, seasonFilesOf } from "../scripts/draft-games.ts";
 import type { ChannelVideo } from "../scripts/youtube.ts";
 import type { Game, SiteData, Team } from "../src/lib/schema.ts";
 
@@ -375,6 +375,47 @@ describe("seasonFilesOf", () => {
       "needsReview",
       "videos",
     ]);
+  });
+});
+
+describe("gamesAheadOf", () => {
+  const seasonOf2026 = (games: readonly Game[]): SiteData =>
+    data({ seasons: [{ season: "2026-2027", games: [...games] }] });
+
+  it("finds the games with a video the base has not, and leaves out the others", () => {
+    const merged = draftGames([upload("2026 10 4 鎌倉ラザロvs東海シーガルズ")], data(), inTurn());
+    const base = seasonOf2026(merged.games);
+    const drafted = draftGames([upload("2026 10 11 鎌倉ラザロvs東海シーガルズ")], base, inTurn());
+
+    const ahead = gamesAheadOf(base, [...merged.games, ...drafted.games]);
+
+    expect(ahead).toEqual(drafted.games);
+  });
+
+  it("gives a game of the base that gained a video whole, with the video it had", () => {
+    const first = upload("2026 10 4 鎌倉ラザロvs東海シーガルズ 前半");
+    const second = upload("2026 10 4 鎌倉ラザロvs東海シーガルズ 後半");
+    const base = seasonOf2026(draftGames([first], data(), inTurn()).games);
+
+    const ahead = gamesAheadOf(base, draftGames([second], base, inTurn()).games);
+
+    expect(ahead.map((game) => game.videos.map((video) => video.videoId))).toEqual([
+      [first.videoId, second.videoId],
+    ]);
+  });
+
+  it("finds what earlier runs drafted too, when the base is older than the last run", () => {
+    const base = data();
+    const firstRun = draftGames([upload("2026 10 11 鎌倉ラザロvs東海シーガルズ")], base, inTurn());
+    const secondRun = draftGames(
+      [upload("2026 10 4 鎌倉ラザロvs東海シーガルズ")],
+      seasonOf2026(firstRun.games),
+      inTurn(),
+    );
+
+    const ahead = gamesAheadOf(base, [...firstRun.games, ...secondRun.games]);
+
+    expect(ahead.map((game) => game.date)).toEqual(["2026-10-04", "2026-10-11"]);
   });
 });
 
