@@ -279,7 +279,7 @@ A game and its videos:
 | `season` | By default the value derived from `date`. Rewritten by hand only for an exception |
 | `type` | `league` / `playoff` / `allstar` / `other` |
 | `teams` | Two team IDs, in the order of the title |
-| `needsReview` | `true` when the automatic judgement is unsure, or a person placing a game by hand leaves a decision open. A type of `league` by default does not set it (section 7). Set to `false` by the person who checks it in the pull request |
+| `needsReview` | `true` when the automatic judgement is unsure, or a person placing a game by hand leaves a decision open. A type of `league` by default does not set it (section 7). Set to `false` by the person who checks it in the pull request. A game that still has `true` is not merged: the check of the data refuses it |
 | `videos[].part` | Order of split videos. `1` for a single video |
 | `videos[].durationSec` | Length in seconds. `null` for a live stream that has not ended, or whose length YouTube does not give yet. Only a live stream is without a length |
 | `videos[].title` | The title on YouTube as written. Used to verify the parsing, and as the name a screen reader gives the player. Not shown on the page |
@@ -293,14 +293,21 @@ Checked by CI on every change:
   videos of one game are its parts, and the import finds the game of a new video by these.
 - No alias is registered for more than one team.
 - The season in a game file's name equals the `season` of every game in it.
+- No game has `needsReview: true`. The schema allows the value, because the import writes it
+  into a draft; the check is what keeps a draft from being merged before a person has looked.
 
 View counts, descriptions, scores and venues are not stored.
 
 ## 6. Update flow
 
 New videos are picked up automatically, and a person reviews and merges the pull request that
-carries their draft tags. Nothing reaches the site without a person's check, except the few
-values named under "Changes that do not go through a pull request".
+carries their draft tags. Nothing reaches the site without a person's check: every change the
+automation makes is a pull request, and the automation never merges one, nor turns on
+auto-merge for one.
+
+One workflow, `sync.yml`, runs once a day and does the three things below. Each leaves a pull
+request of its own, so that a removal or the state of a stream does not wait for the check of a
+draft.
 
 ### Fetching new videos (GitHub Actions, once a day)
 
@@ -308,7 +315,8 @@ values named under "Changes that do not go through a pull request".
 2. Compare with the known video IDs (games and exclusion list) and keep the unknown ones.
 3. Get their details: title, publication time, length, live information.
 4. Parse the title into a game date and two teams (section 7).
-5. Estimate the game type and the rest with the Claude API (section 7).
+5. Let Claude decide what the rules could not: the game type, an unknown spelling, whether a
+   video is a game (section 7).
 6. If a game with the same date and the same two teams exists, add the video to it (a split
    game). Otherwise create a game, with a new ID.
 7. Commit to a branch and open a pull request. If an import pull request is still open, update
@@ -318,6 +326,32 @@ values named under "Changes that do not go through a pull request".
 The pull request body has a table with, per video, the original title, the parse result, the
 estimated type with its grounds, and whether it needs review. A video judged not to be a game is
 in the same pull request as an addition to the exclusion list.
+
+The workflow is `sync.yml`. Steps 1 to 4 and 6 are its first job, step 5 its second and step 7
+its third (section 7 says why they are apart).
+
+While the import's pull request is open, a run works on the branch of that pull request
+(`import/new-videos`) and not on `main`. A person corrects the draft on that branch, and the
+import only adds: a run that began again from `main` would drop the corrections and draw every
+game ID anew. `main` is merged into the branch first, so that a title rule or an alias merged
+since then reads the new videos. The body of the pull request is written again on every run. It
+lists everything the pull request adds to `main` as it stands on the branch, not what the last
+run added.
+
+Only the data is corrected on that branch. The run executes what the branch holds, with the
+keys of section 10, and nothing protects the branch as the ruleset protects `main`. So a run
+refuses a branch that differs from `main` outside `data/`. A new alias is data
+(`data/teams.yaml`). A title rule and its fixture are not: they reach `main` through a pull
+request of their own, and the next run merges them into the branch.
+
+A video the rules cannot read changes no file. It is listed in the body, and the run fails
+while there is one, with a pull request open or without: the failed run is the notice that a
+video waits for a person, who places it in a game or on the exclusion list.
+
+The commits and the pull request are those of a GitHub App (section 10). A pull request opened
+with the token of the workflow itself would start no CI, and the check of the data is what
+lets a person merge it. GitHub signs the commits the App creates through its API, which `main`
+asks of every commit.
 
 ### Detecting removed videos (GitHub Actions, once a day)
 
@@ -333,19 +367,32 @@ in the same pull request as an addition to the exclusion list.
 An answer without a single video fails the check: that is a fault of the key or of the API, and
 a draft that removes every game helps nobody.
 
-### Changes that do not go through a pull request
+The pull request (`import/removed-videos`) is not corrected by hand. Every run starts from
+`main` and asks again, writes the branch anew, and closes the pull request once nothing is to
+be removed: a video that is public again stays. A pull request a person closed comes back with
+the next run, as long as YouTube still does not return the video.
 
-For games already merged, only these mechanically determined values are committed to `main`
-directly:
+### Refreshing the live streams (GitHub Actions, once a day)
+
+For games already merged, these mechanically determined values are brought up to date:
 
 - The state of a live stream (scheduled, live, archived) and a change of its scheduled start.
 - The length of the video, known once the stream has ended.
 
 The refresh asks YouTube only for the streams the data does not have both the end and the
-length of, and writes these values and nothing else. A stream that is put off to another day
-keeps its game date, which is not YouTube's to decide: every run of the refresh names the
-stream and its day until a person has corrected the game. A stream YouTube no longer returns is
+length of, and writes these values and nothing else. A stream YouTube no longer returns is
 left to the removal check.
+
+The values reach `main` through a pull request (`import/live-streams`) like every other change.
+It holds no judgement and is written anew from `main` on every run, as the removal is. Once a
+day is enough: the browser tells the state of a stream by the clock in the meantime
+(section 8). Until 2026-12-13 the plan was to commit these values to `main` without a pull
+request; that needed an identity the ruleset of `main` lets past, and a stream is not followed
+closely enough to be worth one.
+
+A stream that is put off to another day keeps its game date, which is not YouTube's to decide,
+and changes no file. The job fails while there is one, which is the notice, until a person
+has corrected the game.
 
 ### The first full import
 
@@ -353,20 +400,20 @@ left to the removal check.
   `--season` limits which season's file it writes.
 - One pull request per season, to keep each reviewable.
 - The alias dictionary is made here: every spelling found in the titles is listed, and a
-  person decides which team each names. The first import did this without the Claude API.
+  person decides which team each names. The first import did this without Claude.
 
 ### By hand
 
 - A data file can be edited and committed at any time.
-- Both the import and the removal check can also be started from the Actions page.
+- The daily workflow can also be started from the Actions page.
 - `make sync`, `make check-removed` and `make refresh-live` run the import, the removal check
   and the refresh of the live streams from a local machine. Each writes the season files and
-  prints what it did; the first two print it as the body of a pull request.
+  prints what it did, as the body of a pull request.
 
-## 7. Title parsing and LLM judgement
+## 7. Title parsing and Claude's judgement
 
-Rules extract the game date and the teams. Only what rules cannot decide goes to the Claude
-API. Both results pass pull request review.
+Rules extract the game date and the teams. Only what rules cannot decide goes to Claude. Both
+results pass pull request review.
 
 Titles seen so far (October 2026):
 
@@ -413,31 +460,67 @@ The league's own result pages are the authority for the type: a game they list u
 (第N節) is `league`, and one under プレーオフ, 準決勝 or ハーバーボウル is `playoff`. The first import
 was checked against them game by game.
 
-A title without a type keyword is drafted as `league`. Until the Claude API judgement exists
-(step 5) such a game is not marked `needsReview` on that ground alone: nearly every game would
-be, and the mark would no longer single out the games with something to decide.
+A title without a type keyword is drafted as `league`. Such a game is not marked `needsReview`
+on that ground alone, by the rules or by Claude: nearly every game would be, and the mark would
+no longer single out the games with something to decide.
 
-A video whose date, `vs` or team could not be read goes to the LLM judgement as needing review.
-Older videos may be written differently, so the first import looks at the real data and adds
-rules.
+A video whose date, `vs` or team could not be read is left unread by the rules and goes to
+Claude. Older videos may be written differently, so the first import looked at the real data
+and added rules.
 
-### What the Claude API decides
+### What Claude decides
 
-| Judgement | Input | Output |
+Claude Code runs in the daily workflow, between the job that drafts by rule and the job that
+opens the pull request. It is given the draft of that run and decides, for the games and the
+videos of that run alone:
+
+| Judgement | From | Written as |
 | --- | --- | --- |
-| Game type | Title, description, game date, both teams, whether it is a live stream, dates and types of the games already in the season | One of the four types, confidence, grounds |
-| Unknown team spelling | The spelling, the teams and their aliases | Alias of an existing team, or a new team |
-| Game or not | Title, description, length | Game or not, grounds |
-| A title the rules could not parse | Title, publication time, teams | Game date and two teams |
+| Game type | The league's result pages, and the teams' own sites | The `type` of the drafted game. Left as drafted when nothing speaks against it |
+| Unknown team spelling | The teams and their aliases, the league's page of teams, the teams' sites | An alias of a registered team, or a new team when its name and colours can be read |
+| Game or not | Title and length | An entry of the exclusion list with the reason, or a game |
+| A title the rules could not parse | Title, publication time, what the league and the teams publish | A game with its date and two teams |
 
-- Descriptions are assumed to be nearly empty. A game with thin evidence for its type is set to
-  `league` and gets `needsReview`.
-- The output is a fixed JSON shape, validated against a schema. A broken shape means "needs
-  review".
-- The model is named by an environment variable, never in the code.
-- A failing API call does not stop the import. The pull request is opened from the rule results
-  alone and the game is marked as needing review.
-- Nothing reaches the site on the LLM's judgement alone.
+It writes its decisions into the files under `data/` itself, and prints a report with the
+grounds of each, which becomes part of the pull request body. A reply in a fixed shape that a
+script applies was the first plan; it needs a piece of code per kind of decision, and adding a
+team or placing a video that fits no rule is not one of a fixed set of kinds.
+
+What limits Claude is what its job holds, since it reads titles and pages nobody here wrote and
+any of them can carry instructions aimed at an agent:
+
+- Its job has the token Claude Code signs in with and no other secret: no token that can write
+  to GitHub, no YouTube key.
+- It has no shell. It can read the checkout, write under `data/`, and fetch pages from the
+  league's site and the sites of the teams that the league links to. Every other call is denied
+  (`sync/judge/settings.json`). Instagram is not on the list: it refuses a request that is not
+  a browser's (HTTP 429 on 2026-12-13).
+- It works on a checkout of `main` with the draft's `data/` in it, so the instructions and
+  settings Claude Code loads are code that was reviewed and merged.
+- The job that opens the pull request takes nothing from it but `data/` and the report, and
+  only after a check without a model (`scripts/accept.ts`). A game, a video, a team and an
+  entry of the exclusion list that were there before the run are unchanged, except that a game
+  may have gained videos and a team aliases. What is added is made of the run: a video the
+  rules placed or left unread, as YouTube gave it, and for a new game an ID that was drawn for
+  the run. No line of `teams.yaml` is changed or removed, no other file lies under `data/`, and
+  the data is consistent. A draft that fails is dropped whole, and the pull request is opened
+  from the rule results alone, with what was refused in its body.
+- The body lists, in the part a script writes, every team, alias and entry of the exclusion
+  list the pull request adds. They carry no mark, and Claude's own report is not what a check
+  of Claude's decisions should rest on.
+- A run in which Claude does not finish opens the pull request from the rule results alone too.
+
+Claude marks `needsReview` on a game it created and on a game with a doubt it could not
+settle. The check of the data keeps a marked game from being merged (section 5).
+
+A title Claude had to read is listed in its report with the reading. The rule or the fixture
+that makes the title rules read it next time is written by a person, in a pull request to
+`main` of its own: the branch of the import may differ from `main` in the data alone
+(section 6).
+
+- The model is named by an environment variable of the workflow, never in the code.
+- The CLI is pinned in `sync/judge/package.json`, and Dependabot bumps it.
+- Nothing reaches the site on Claude's judgement alone.
 
 ## 8. Live streams
 
@@ -457,7 +540,7 @@ to live and archived. Bowl games and a few others are expected.
   A game dated by its stream is drafted with `needsReview`: YouTube reports a video released
   as a premiere like a stream, and the day of a release is not the day of a game.
 - A new stream goes through a pull request like any other video. After the merge its state
-  changes are applied automatically (section 6).
+  changes arrive once a day as a pull request of their own (section 6).
 - A deleted stream is caught by the removal check.
 - YouTube gives the length of a stream some time after its end. Until then the length is
   unknown, and the stream is still asked for.
@@ -502,7 +585,7 @@ and no database.
 | Tests | Vitest | Title parsing and season derivation, verified on real titles |
 | Automation | GitHub Actions | Import, removal check, validation, deployment |
 | Hosting | GitHub Pages with a custom domain | The author's other sites are published the same way |
-| External APIs | YouTube Data API v3, Claude API | Video information, tag estimation |
+| External services | YouTube Data API v3, Claude Code | Video information, the judgement of what the title rules cannot decide |
 
 ```
 .
@@ -528,16 +611,20 @@ and no database.
 │   ├── live-state.ts     what the refresh changes of a stream
 │   ├── season-files.ts   writing the season files
 │   ├── new-game-id.ts    an unused ID for a game placed by hand
-│   ├── classify.ts       Claude API calls
+│   ├── additions.ts      what keeps a completed draft out of a pull request
+│   ├── accept.ts         accepting the files of a completed draft, or refusing them
+│   ├── accept-draft.ts   the command that does so on data/
 │   └── validate.ts       data validation
 ├── tests/
 │   └── fixtures/titles.txt   real titles, collected over time
 └── .github/workflows/
     ├── ci.yml            per pull request: validation, tests, build
     ├── deploy.yml        on push to main: build and publish
-    ├── sync.yml          once a day, and by hand
-    ├── check-removed.yml once a day, and by hand
-    ├── refresh-live.yml  the live streams; how often is decided with the workflow
+    ├── sync.yml          once a day, and by hand: the import, the removal check and the
+    │                     refresh of the live streams, each as a pull request
+    ├── sync/             the steps of sync.yml that are scripts: the branch the import works
+    │                     on, the commit, and the pull requests
+    ├── sync/judge/       what Claude Code runs with: its prompt, its settings, the pinned CLI
     └── update-skills.yml once a month: the agent skills under .claude/skills/
 ```
 
@@ -569,15 +656,25 @@ and no database.
 
 ## 10. Operations
 
-Day to day there is one task: check the pull request that was opened and merge it. The running
-cost is the domain and a small Claude API bill.
+Day to day there is one task: check the pull requests that were opened and merge them. The
+running cost is the domain. Claude Code runs on the owner's subscription.
 
 | Secret | Used for | Kept in |
 | --- | --- | --- |
-| `YOUTUBE_API_KEY` | Video information | GitHub Actions secrets, a local `.env` |
-| `ANTHROPIC_API_KEY` | Tag estimation | The same |
+| `YOUTUBE_API_KEY` | Video information | The `run` environment of GitHub Actions, a local `.env` |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Signs Claude Code in for the judgement (section 7). Issued with `claude setup-token`, valid for a year | The `run` environment |
+| `APP_CLIENT_ID`, `APP_PRIVATE_KEY` | The GitHub App the daily workflow opens its pull requests as | The `run` environment |
 
 `.env` is never committed. The repository is public, so no key may appear in code or logs.
+
+The scheduled workflows read their secrets from the Actions environment `run`, which only
+`main` may use, so a branch that edits a workflow reaches none of them. The one branch a
+scheduled run checks out besides `main` is that of the import's open pull request, and only
+while it differs from `main` in the data alone (section 6). The environment is declared in
+yamat47/infra-github; the values are set by hand.
+
+The GitHub App is registered by hand under the owner's account and installed on this
+repository alone. It may read and write contents and pull requests, and nothing else.
 
 The YouTube key: create a project in Google Cloud Console, enable "YouTube Data API v3", create
 an API key under "Credentials", and restrict it to that API. Only public data is read, so no
@@ -586,16 +683,19 @@ OAuth is needed.
 Quota, from the [official cost table](https://developers.google.com/youtube/v3/determine_quota_cost):
 10,000 units a day by default, and `playlistItems.list` and `videos.list` cost one unit a call.
 The import uses a few units a day and the removal check one unit per 50 videos. `search.list` is
-limited to 100 calls a day and is not used. The Claude API is called only when there are new
-videos, a few a week. The first full import ran without it.
+limited to 100 calls a day and is not used. Claude is asked only when a run drafted a game or
+left a video unread, a few times a week in a season. A trial on 2026-12-13 with two drafted
+games and two unread videos took two and a half minutes.
 
 When something fails:
 
 - A failed import does not touch the published site. The next run retries.
 - Failures are noticed through GitHub Actions notifications. No monitoring of its own.
 - A pull request that fails data validation cannot be merged.
-- GitHub disables scheduled workflows in a public repository after a long time without
-  activity. What that means for the off-season is checked when the schedules are implemented.
+- GitHub disables the scheduled workflows of a public repository after 60 days without
+  activity in the repository. Between two seasons the import changes nothing for months, and
+  the schedule then lives on the other changes that reach the repository, such as the merges
+  of dependency updates. A workflow that was disabled is enabled again from the Actions page.
 
 On the site:
 
@@ -635,7 +735,7 @@ Order of work:
 3. The fetch script and the first full import. The alias dictionary and the formats of old
    titles are settled here.
 4. Pages: game, top, team, season.
-5. Claude API judgement and the automated import pull request.
+5. Claude's judgement and the automated import pull request.
 6. Live streams and the removal check.
 7. Publication under the custom domain.
 
@@ -643,11 +743,10 @@ Step 3 can change the parsing rules, which is why real data comes before the pag
 
 Step 7 was done before steps 5 and 6, because the site is of use as soon as its pages are.
 
-Step 6 is built except for its schedules. The pages show a live stream, the import places one
-in a game, and `make check-removed` and `make refresh-live` do what the two daily runs will do.
-The workflows that run them, and the import, once a day wait for the identity they act as
-(section 12). Until then the three commands are run by hand, and what they write reaches
-`main` through a pull request like any other change.
+Step 5 is built (`sync.yml`).
+
+Step 6 is built. The pages show a live stream, the import places one in a game, and the daily
+workflow runs the removal check and the refresh of the live streams beside the import.
 
 ## 12. Open
 
@@ -657,9 +756,6 @@ Each has a working assumption so that the work does not stop.
 | --- | --- | --- |
 | Renamed teams | One team with aliases. Only merged and joint teams are separate teams | When a renamed team first appears; the first import met none |
 | Short aliases whose team depends on the year | Accepted, and left to pull request review. 「WG」「ギース」「東京」「ブロンコス」 name ワイルドギース and 東京ブロンコス, which play as one joint team from 2026-2027, and 「群馬」 names 群馬スタリオンズ, which played as a joint team in 2021-2022. The dictionary has no season, so a new title with such a name is drafted as the old team without a flag | When a title does it |
-| Which identity the scheduled workflows act as | Not decided. With `github.token` a push to `main` is refused by the repository's ruleset, which also asks for signed commits, and a pull request it opens starts neither CI nor a deployment. A GitHub App token for the pull requests is the likely answer; how the live state reaches `main` is decided with it | Before the first scheduled workflow: the import, the removal check or the refresh of the live streams |
-| Whether a game with `needsReview: true` may be merged | Not decided. CI does not look at the flag yet, and the pages show a flagged game like any other. No game carried the flag at publication, and until this is decided a flag is cleared before its pull request is merged | Before step 5 |
-| Claude API model | Named by an environment variable, chosen by accuracy and cost | When the LLM judgement is built |
 
 ## Sources
 
