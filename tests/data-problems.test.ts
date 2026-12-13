@@ -98,6 +98,14 @@ describe("findDataProblems", () => {
     expect(findDataProblems(data({ games: [game(), rematch] }))).toEqual([]);
   });
 
+  it("reports a game that still waits for a person's check", () => {
+    const problems = findDataProblems(data({ games: [game({ needsReview: true })] }));
+
+    expect(problems).toEqual([
+      "game gameaaaa (2026-10-04 kamakura-lazaro vs tokai-seagulls): waits for a person's check (set needsReview to false once it is checked)",
+    ]);
+  });
+
   it("reports a game kept in the file of another season", () => {
     const problems = findDataProblems(data({ games: [game({ season: "2025-2026" })] }));
 
