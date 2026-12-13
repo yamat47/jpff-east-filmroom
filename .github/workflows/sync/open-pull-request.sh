@@ -42,7 +42,7 @@ fi
 body="$RUNNER_TEMP/pull-request-body.md"
 {
   cat <<'TEXT'
-Drafted by the daily import from the titles of the channel's new videos. Check each game against its videos, correct the files under `data/` on this branch, set `needsReview` to `false` in each game that is checked, and merge. A change to anything but the data goes to `main` in a pull request of its own.
+Drafted by the daily import from the titles of the channel's new videos. Check each game against its videos, correct the files under `data/` on this branch, and merge. A game marked as needing review fails the check of the data until its `needsReview` is set to `false`. A change to anything but the data goes to `main` in a pull request of its own.
 
 While this pull request is open the import adds to it, and writes this text again on every run.
 

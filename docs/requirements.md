@@ -279,7 +279,7 @@ A game and its videos:
 | `season` | By default the value derived from `date`. Rewritten by hand only for an exception |
 | `type` | `league` / `playoff` / `allstar` / `other` |
 | `teams` | Two team IDs, in the order of the title |
-| `needsReview` | `true` when the automatic judgement is unsure, or a person placing a game by hand leaves a decision open. A type of `league` by default does not set it (section 7). Set to `false` by the person who checks it in the pull request |
+| `needsReview` | `true` when the automatic judgement is unsure, or a person placing a game by hand leaves a decision open. A type of `league` by default does not set it (section 7). Set to `false` by the person who checks it in the pull request. A game that still has `true` is not merged: the check of the data refuses it |
 | `videos[].part` | Order of split videos. `1` for a single video |
 | `videos[].durationSec` | Length in seconds. `null` for a live stream that has not ended, or whose length YouTube does not give yet. Only a live stream is without a length |
 | `videos[].title` | The title on YouTube as written. Used to verify the parsing, and as the name a screen reader gives the player. Not shown on the page |
@@ -293,6 +293,8 @@ Checked by CI on every change:
   videos of one game are its parts, and the import finds the game of a new video by these.
 - No alias is registered for more than one team.
 - The season in a game file's name equals the `season` of every game in it.
+- No game has `needsReview: true`. The schema allows the value, because the import writes it
+  into a draft; the check is what keeps a draft from being merged before a person has looked.
 
 View counts, descriptions, scores and venues are not stored.
 
@@ -714,7 +716,6 @@ Each has a working assumption so that the work does not stop.
 | --- | --- | --- |
 | Renamed teams | One team with aliases. Only merged and joint teams are separate teams | When a renamed team first appears; the first import met none |
 | Short aliases whose team depends on the year | Accepted, and left to pull request review. 「WG」「ギース」「東京」「ブロンコス」 name ワイルドギース and 東京ブロンコス, which play as one joint team from 2026-2027, and 「群馬」 names 群馬スタリオンズ, which played as a joint team in 2021-2022. The dictionary has no season, so a new title with such a name is drafted as the old team without a flag | When a title does it |
-| Whether a game with `needsReview: true` may be merged | Not decided. CI does not look at the flag yet, and the pages show a flagged game like any other. No game carried the flag at publication, and until this is decided a flag is cleared before its pull request is merged | Before the Claude API judgement, the rest of step 5 |
 | Claude API model | Named by an environment variable, chosen by accuracy and cost | When the LLM judgement is built |
 
 ## Sources

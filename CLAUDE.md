@@ -71,6 +71,8 @@ the `Makefile` invokes it with `docker compose -f docker/compose.yaml run`.
 - **Nothing reaches the site without a person's check.** A new game, a new team, an alias and a
   removal arrive as a pull request that a person merges. An automatic judgement, by rule or by
   the Claude API, is a draft: when it is unsure it sets `needsReview` and never decides alone.
+  `make validate` refuses a game that still has the flag, so a draft is not merged before a
+  person has checked it and set the flag to `false`.
   One default is not marked: a game whose title names no occasion is drafted as `league`
   without the flag, until the Claude API judgement exists (requirements, section 7).
   What YouTube reports about a live stream (its state, its scheduled start, the length of the
@@ -95,6 +97,8 @@ the `Makefile` invokes it with `docker compose -f docker/compose.yaml run`.
 - **The schema is written once.** `src/lib/schema.ts` is the only description of the data
   files; the site, the scripts and the tests derive their types from it. A rule about one file
   goes into the schema, a rule that spans files or entries into `src/lib/data-problems.ts`.
+  The refusal of `needsReview` is there too, though it concerns one entry: the schema has to
+  let the import read its own draft back.
 - **Design values live in `src/styles/tokens.css` only.** Colours, sizes, weights and fonts are
   read through its variables everywhere else. The two colours of a team are data, not design
   values: they are in `data/teams.yaml` and reach the stylesheet as properties of the mark.

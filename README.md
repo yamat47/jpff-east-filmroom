@@ -39,6 +39,8 @@ made that way. The import needs `YOUTUBE_API_KEY` in `.env`
 
 Once a day a workflow ([`sync.yml`](.github/workflows/sync.yml)) runs the same import and
 leaves what it drafted as a pull request. While that is open, the next runs add to it.
+The check of the data refuses a game the import marked as needing review, until a person has
+checked it and set `needsReview` to `false`.
 
 Two more commands ask YouTube about the videos the data already has, with the same key.
 `make check-removed` takes the videos that were deleted or made private out of the season files
