@@ -6,6 +6,9 @@
 // `--base=<directory>` names another copy of data/ for the draft to be told against. The daily
 // workflow runs the import on the branch of the pull request it left open, and gives the data
 // of main: the draft then lists everything that pull request adds, not this run's part of it.
+//
+// `--fail-if-waiting` ends the run with the status WAITS_FOR_A_PERSON when a video was left
+// unread, after the files are written and the draft is printed.
 import { randomInt } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -20,6 +23,7 @@ import {
   renderOtherAdditions,
   seasonFilesOf,
 } from "./draft-games.ts";
+import { WAITS_FOR_A_PERSON } from "./exit-status.ts";
 import { writeSeasonFiles } from "./season-files.ts";
 import { createYoutubeClient, requireApiKey } from "./youtube.ts";
 
@@ -29,6 +33,7 @@ const { values } = parseArgs({
   options: {
     season: { type: "string", multiple: true },
     base: { type: "string" },
+    "fail-if-waiting": { type: "boolean", default: false },
   },
 });
 // A mistyped season would otherwise match nothing and write nothing, without a word.
@@ -61,3 +66,5 @@ const games = after.seasons.flatMap((season) => season.games);
 
 console.log(renderDraft({ games: gamesAheadOf(base, games), unread: draft.unread }, after.teams));
 console.log(renderOtherAdditions(base, after));
+
+if (values["fail-if-waiting"] && draft.unread.length > 0) process.exitCode = WAITS_FOR_A_PERSON;
