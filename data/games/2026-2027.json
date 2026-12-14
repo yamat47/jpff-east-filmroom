@@ -313,5 +313,47 @@
         "live": null
       }
     ]
+  },
+  {
+    "id": "uc6dxm3v",
+    "date": "2026-12-13",
+    "season": "2026-2027",
+    "type": "playoff",
+    "teams": [
+      "kawasaki-grizzlies",
+      "urawa-ulowers"
+    ],
+    "needsReview": true,
+    "videos": [
+      {
+        "videoId": "BKyuoCJOV6s",
+        "part": 1,
+        "title": "2026 準決勝 川崎グリズリーズvs浦和ウラワーズ",
+        "publishedAt": "2026-12-13T09:11:07Z",
+        "durationSec": 1354,
+        "live": null
+      }
+    ]
+  },
+  {
+    "id": "9am4gear",
+    "date": "2026-12-13",
+    "season": "2026-2027",
+    "type": "playoff",
+    "teams": [
+      "tachikawa-falcons",
+      "kamakura-lazaro"
+    ],
+    "needsReview": true,
+    "videos": [
+      {
+        "videoId": "zUrm-NPP7NI",
+        "part": 1,
+        "title": "2026 準決勝 立川ファルコンズvs鎌倉ラザロ",
+        "publishedAt": "2026-12-13T17:43:08Z",
+        "durationSec": 1907,
+        "live": null
+      }
+    ]
   }
 ]
