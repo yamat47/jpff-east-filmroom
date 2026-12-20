@@ -1,7 +1,13 @@
 # satori and @shuding/opentype.js, which satori brings, both pin fflate to 0.7.3, and fflate
 # below 0.7.5 has a published advisory. Remove this when neither asks for a version below 0.7.5.
+#
+# svgo, which astro brings, asks for css-what ^7.0.0, and css-what below 8.1.0 has published
+# advisories (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff). 8.0 dropped the
+# CommonJS build and kept the same exports and types, and svgo is an ES module. Remove this when
+# svgo asks for css-what 8.1.0 or later.
 overrides:
   fflate: 0.7.5
+  css-what: 8.1.0
 
 # No version younger than 7 days (in minutes) is resolved, transitive ones included, the same
 # wait as Dependabot's cooldown. Strict, because the default falls back to the young version
