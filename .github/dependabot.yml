@@ -43,9 +43,11 @@ updates:
         update-types:
           - version-update:semver-major
 
-  # The Claude Code CLI that the daily import's judge job runs (.github/workflows/sync/judge)
+  # The Claude Code CLI that the daily import's judge job runs. It is not beside the job's other
+  # files in .github/workflows/sync/judge, because GitHub refuses the npm updates Dependabot makes
+  # under .github/workflows.
   - package-ecosystem: npm
-    directory: /.github/workflows/sync/judge
+    directory: /sync/judge-cli
     schedule:
       interval: weekly
     cooldown:

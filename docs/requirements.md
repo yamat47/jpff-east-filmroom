@@ -519,7 +519,8 @@ that makes the title rules read it next time is written by a person, in a pull r
 (section 6).
 
 - The model is named by an environment variable of the workflow, never in the code.
-- The CLI is pinned in `sync/judge/package.json`, and Dependabot bumps it.
+- The CLI is pinned in `sync/judge-cli/package.json` at the root of the repository, and Dependabot
+  bumps it. Under `.github/workflows/`, where the job's other files are, it cannot.
 - Nothing reaches the site on Claude's judgement alone.
 
 ## 8. Live streams
@@ -617,6 +618,7 @@ and no database.
 │   └── validate.ts       data validation
 ├── tests/
 │   └── fixtures/titles.txt   real titles, collected over time
+├── sync/judge-cli/       the pinned CLI of Claude Code that sync.yml installs
 └── .github/workflows/
     ├── ci.yml            per pull request: validation, tests, build
     ├── deploy.yml        on push to main: build and publish
@@ -624,7 +626,7 @@ and no database.
     │                     refresh of the live streams, each as a pull request
     ├── sync/             the steps of sync.yml that are scripts: the branch the import works
     │                     on, the commit, and the pull requests
-    ├── sync/judge/       what Claude Code runs with: its prompt, its settings, the pinned CLI
+    ├── sync/judge/       what Claude Code runs with: its prompt and its settings
     └── update-skills.yml once a month: the agent skills under .claude/skills/
 ```
 
