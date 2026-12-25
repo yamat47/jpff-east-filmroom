@@ -40,6 +40,7 @@ scope changes that file in the same pull request.
 | `tests/` | Vitest tests of the functions under `src/lib/` and `scripts/` |
 | `tests/fixtures/titles.txt` | Real titles from the channel, one per line, each followed by the date, the two team IDs and the part the rules must read from it (tab-separated, `-` for what they leave unread). Add a title as written when a new way of writing one turns up, and replace a `-` when its team is registered |
 | `docker/`, `Makefile` | Development image and compose, and the entry point for development commands |
+| `sync/judge-cli/` | The pinned Claude Code CLI that `sync.yml` installs. Outside `.github/workflows/`, where Dependabot cannot bump it |
 | `.github/workflows/` | `ci.yml` (the checks of a pull request), `deploy.yml` (a merge into `main` builds the site and publishes it on GitHub Pages), `sync.yml` (once a day the import, the removal check and the refresh of the live streams, each as a pull request; the steps that are scripts are in `sync/`, and what Claude Code completes the import's draft with is in `sync/judge/`), `update-skills.yml` (the agent skills, once a month) |
 
 ## Always run commands through make
