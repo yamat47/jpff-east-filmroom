@@ -1,11 +1,12 @@
 ---
-description: Review one automated dependency-update pull request (Dependabot, Renovate) or a manual version bump, locally, and print a fixed-heading Markdown report. Works out what actually changed (declared and effective versions, transitive updates, runtime and peer requirements), finds the authoritative changelog for the exact version range, maps the changes to where this codebase uses the package, reads the CI and advisory signals, and ends with a verdict (merge, merge after a named check, hold, insufficient signal). Posts nothing. Use when the user asks to review, check, or triage a Dependabot or Renovate PR, a gem or npm bump, a GitHub Actions version bump, a Docker base image or Terraform provider update.
+description: Review one automated dependency-update pull request (Dependabot, Renovate) or a manual version bump, locally, and print a fixed-heading Markdown report that ends in a verdict (merge, merge after a named check, hold, insufficient signal). Posts nothing. Use when the user asks to review, check, or triage a Dependabot or Renovate PR, a gem or npm bump, a GitHub Actions version bump, a Docker base image or Terraform provider update.
 license: MIT
 metadata:
     github-path: skills/review-dependency-bump
-    github-ref: refs/tags/v1.14.0
+    github-ref: refs/tags/v1.17.0
     github-repo: https://github.com/yamat47/github-toolkit
-    github-tree-sha: 7bbddfb5ff8bc9cecdbadd9a26322ccfadbcbef3
+    github-repo-id: "1367099489"
+    github-tree-sha: 0da00fb650b1e94661e1fbdbe60177e668df1607
 name: review-dependency-bump
 ---
 # Review a dependency bump
@@ -78,6 +79,7 @@ Then, for each entry kept in Step 3, decide whether this codebase reaches it:
 
 - `gh pr checks <n>`: which checks ran, passed, failed, or were skipped. Then ask what the passing checks exercise. A green run on a package no test imports proves that installation works and nothing else; say that in the report.
 - Advisory and audit output the repository already runs (`bundle exec bundler-audit check --update`, `npm audit`, `pnpm audit`, a dependency review check). A failing audit on a grouped PR that names a package another PR bumps is a cross-link, not a reason to hand-edit; note both PRs.
+- Whether merging this PR applies infrastructure: a workflow runs `terraform apply`, or another tool's equivalent, on the push the merge makes. Read the push trigger's path filters and the apply job's conditions against the files the PR changes; a merge that starts no apply is outside this rule. An apply carries out whatever its plan lists, for any bump and not only for a provider. Find where CI leaves the plan it made for the PR (a comment on the PR, the job summary, the job log) and read the result for each stack the apply runs for: no changes, changes, failed, or no plan for this head. A stack the apply runs for and the PR's CI did not plan has no plan. A plan written before the head's plan job ran is not this head's plan.
 - Every row of the "Supply-chain checks" table in the reference that applies to the ecosystem.
 - The bot's scores from Step 1, as numbers with what they measure.
 
@@ -85,7 +87,8 @@ Then, for each entry kept in Step 3, decide whether this codebase reaches it:
 
 - Read the failure. A missing method, a peer range error, or a plugin refusing the new major points at a companion package that has to move with this one.
 - Find the companion: siblings from the same monorepo (same source repository), packages whose peer range excludes the new version (`npm explain <pkg>`, `pnpm why <pkg>`), plugins and adapters that pin the host's major, the shared sub-dependency Bundler moved.
-- Name the companion and the version it needs in "Follow-ups". The fix belongs in the same PR, through the bot: a grouped update in the bot configuration followed by a recreate, or the bot's rebase or recreate command once the companion is on the default branch. Do not push hand edits to the bot's branch; the bot stops rebasing a branch someone else changed. When the repository has decided that people edit bot branches by hand, the edit comes with a comment naming cause, fix, and how it was checked.
+- Name the companion and the version it needs in "Follow-ups". The bump and its fix land together, in one of two ways. Through the bot: a grouped update in the bot configuration followed by a recreate, or the bot's rebase or recreate command once the companion is on the default branch. Or in a pull request that replaces the bot's: a branch cut from the default branch that carries the same bump and the fix, after which the bot closes its own pull request because the versions are on the default branch. Do not push hand edits to the bot's branch; the bot stops rebasing a branch someone else changed. When the repository has decided that people edit bot branches by hand, the edit comes with a comment naming cause, fix, and how it was checked.
+- The same holds when the red check is a linter, a formatter or an audit whose new version reports something the old one did not. The follow-up names the rule and the files, and says whether the tool's own fix applies or the code has to change by hand.
 - When the bump cannot be taken now, name the mechanism that stops the bot from reopening it: Dependabot's `@dependabot ignore this major version`, `ignore this minor version`, or `ignore this dependency` comment, or the `ignore` block in its configuration; Renovate's `ignoreDeps` or a closed PR (Renovate does not reopen a closed update). Say which one and until when.
 - When several PRs overlap, say which one supersedes the others; the superseded ones are closed with a comment linking the one that landed, and the merged lockfile is checked for the version the other PR carried.
 
@@ -94,9 +97,11 @@ Then, for each entry kept in Step 3, decide whether this codebase reaches it:
 Four verdicts, each meaning one thing:
 
 - `Merge`: every relevant upstream change in the range was read, none is reached by this codebase or the reached ones are covered by a check that ran green, and no signal is red.
-- `Merge after <named check>`: as `Merge`, except one thing has to happen first and the report names it (a lint run with the new version, a companion bump, a configuration change, a migration step).
-- `Hold`: a breaking change is reached, a requirement is not met, a signal is red (a failure caused by the bump, a new publisher, a mismatched source, a lockfile change that moves a package backwards), or the update belongs to a class the policy leaves to a person.
+- `Merge after <named check>`: nothing found speaks against the update, and one thing has to happen first, which the report names: a lint run with the new version, a companion bump, a configuration change, a migration step, a verification that needs the code to run (the tests that cover a reached change, the running application, a comparison of built output), or a date.
+- `Hold`: something found speaks against merging the pull request as it stands. A breaking change is reached and the pull request does not answer it, a requirement is not met, a signal is red (a failure caused by the bump, a new publisher, a mismatched source, a lockfile change that moves a package backwards), or the repository's own instructions leave this update to a person.
 - `Insufficient signal`: the changelog for the range could not be found, or nothing that ran exercises the package, so the review cannot say; the report names what would supply the signal.
+
+The reviewer may be unable to run anything (a scheduled review with a read-only token). What such a review could not verify is a `Merge after` that names the verification, not a `Hold`: whoever acts on the report can tell work that is left from a reason not to merge.
 
 Default policy, which the repository's own instructions override:
 
@@ -104,12 +109,14 @@ Default policy, which the repository's own instructions override:
 2. A patch or minor of a `>=1.0` library with green CI, no reached breaking change, and no red supply-chain check is `Merge`.
 3. A minor of a linter or formatter is `Merge after` a run of the tool with the new version, because minors add rules.
 4. A minor of a framework or runtime library with deprecations in the range is `Merge after` the grep that shows the deprecated APIs are not used, or `Hold` with the migration named.
-5. A `0.x` minor and any major get the breaking-change table from Step 4. Majors of a framework, a language runtime, a base-image OS or database image, and Action majors that change inputs are `Hold` for a person, even with green CI.
-6. A new publisher, a registry source that does not match the repository, a release younger than the repository's cooldown, or a newly added install script is `Hold`.
-7. A git SHA or branch pin is not a released version. A hand-made bump that introduces one where a tag exists is `Hold` until the tag is used; a bot bump from one SHA to another is reviewed from its commit list and is `Insufficient signal` when the commits cannot be read.
-8. A package that the PR's own lockfile change (the three-dot diff) moves backwards is `Hold`; the follow-up is a recreate. A PR that conflicts with the default branch is `Merge after` the bot's rebase. A default branch that moved on after the PR branched is neither, because the merge keeps its versions.
-9. A digest-only image bump with the tag unchanged and a green build is `Merge`.
-10. A manual bump pins with `~>` at patch level (`~> 3.0.7`) or a caret range so later patches flow through the bot; an exact pin without a comment saying why is a follow-up.
+5. A `0.x` minor and any major get the breaking-change table from Step 4. A major of a framework, a language runtime, a base-image OS or database image, and an Action major that changes inputs, is `Merge after` the verification its reached rows call for, named in the check, even with green CI: the checks that ran were written for the old major. It is `Hold` when a reached row has no answer in the pull request.
+6. A new publisher, a registry source that does not match the repository, or a newly added install script is `Hold`.
+7. A release younger than the repository's cooldown is `Merge after` the date on which it reaches that age, and the check names the date: there is nothing to decide, only to wait. A security update is not held to the cooldown, as the bot does not hold it either, and is judged on its other signals.
+8. A git SHA or branch pin is not a released version. A hand-made bump that introduces one where a tag exists is `Hold` until the tag is used; a bot bump from one SHA to another is reviewed from its commit list and is `Insufficient signal` when the commits cannot be read.
+9. A package that the PR's own lockfile change (the three-dot diff) moves backwards is `Hold`; the follow-up is a recreate. A PR that conflicts with the default branch is `Merge after` the bot's rebase. A default branch that moved on after the PR branched is neither, because the merge keeps its versions.
+10. A digest-only image bump with the tag unchanged and a green build is `Merge`.
+11. A manual bump pins with `~>` at patch level (`~> 3.0.7`) or a caret range so later patches flow through the bot; an exact pin without a comment saying why is a follow-up.
+12. Where merging applies infrastructure (Step 5), a bump is `Merge` only when a plan ran for the PR head on every stack the apply runs for and each one reports no changes. A plan that lists changes, a plan that failed, and a head with no plan are each `Hold`, whatever the changelog says: the changes may come from the bump or from drift on the default branch, and the apply makes them either way. The report names the stack and the resources the plan would change.
 
 ## Output
 
@@ -139,6 +146,7 @@ Print the report in this fixed format. The headings never change, so other tools
 ## Signals
 
 - CI: <checks that ran and their result; what they exercise>.
+- Plan: <only where merging applies infrastructure: each stack's result for this head, or that no plan ran>.
 - Advisories: <audit output, or the advisory the update fixes>.
 - Supply chain: <source match, publisher, release age, install scripts, SHA and tag>.
 - Bot scores: <values as printed, with what they measure>.
@@ -162,5 +170,7 @@ Rules for the content: every upstream change carries the version it landed in an
 - [ ] Do I know what the green checks exercise, and did I say so when that is nothing?
 - [ ] Does the registry source match the repository I read, and is the publisher unchanged?
 - [ ] For an Action, does the SHA match the version comment and a tagged release?
-- [ ] When CI is red, is the companion named with its version, and is the fix routed through the bot?
+- [ ] When CI is red, is the companion or the rule named, and does the fix land with the bump, through the bot or in a pull request that replaces the bot's?
+- [ ] Is every `Hold` a reason not to merge, and everything that is only left to verify a `Merge after` that names it?
+- [ ] Where merging applies infrastructure, did I read this head's plan for every stack the apply runs for, and is anything but "no changes" a Hold?
 - [ ] Does the verdict follow the default policy or a repository rule I can cite?
